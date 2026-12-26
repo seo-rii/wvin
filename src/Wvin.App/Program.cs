@@ -16,18 +16,26 @@ internal static class Program
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\wvin-show");
         if (!first)
         {
-            show.Set(); // the running copy opens its window
+            if (!args.Contains("--background"))
+                show.Set();
             return;
         }
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(e.ExceptionObject);
         try
         {
+            // The generated unpackaged manifest doesn't declare a DPI awareness mode.
+            SetProcessDpiAwarenessContext(-4); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
             WinRT.ComWrappersSupport.InitializeComWrappers();
             Application.Start(_ =>
             {
-                SynchronizationContext.SetSynchronizationContext(
-                    new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-                new WvinApp(show, background: args.Contains("--background"));
+                // Report initialization failures before they cross the native WinUI callback.
+                try
+                {
+                    SynchronizationContext.SetSynchronizationContext(
+                        new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+                    new WvinApp(show, background: args.Contains("--background"));
+                }
+                catch (Exception ex) { Fail(ex); }
             });
         }
         catch (Exception ex) { Fail(ex); }
@@ -53,6 +61,9 @@ internal static class Program
 
     private static int failed;
 
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDpiAwarenessContext(nint context);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 }
@@ -64,6 +75,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
     private readonly EventWaitHandle show;
     private readonly bool background;
     private MainWindow? window;
+    private QuickPanel? panel;
     private TrayIcon? tray;
 
     public WvinApp(EventWaitHandle show, bool background)
@@ -71,7 +83,6 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
         this.show = show;
         this.background = background;
         UnhandledException += (_, e) => Program.Fail(e.Exception);
-        Resources.MergedDictionaries.Add(new XamlControlsResources());
     }
 
     public IXamlType GetXamlType(Type type) => metadata.GetXamlType(type);
@@ -80,10 +91,34 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Application.Resources is not ready in the constructor of this code-only app.
+        Resources.MergedDictionaries.Add(new XamlControlsResources());
         var session = new Session();
         window = new MainWindow(session);
+        void OpenWindow()
+        {
+            panel?.Dismiss();
+            window.ShowFromTray();
+        }
+        void OpenPanel()
+        {
+            panel ??= new QuickPanel(session, OpenWindow);
+            panel.ShowAtTray();
+        }
+        void ClickTray()
+        {
+            if (!window.UseQuickPanel)
+                OpenWindow();
+            else if (panel?.IsOpen == true)
+                panel.Dismiss();
+            else if (panel?.JustDismissedAtTray != true)
+                OpenPanel();
+        }
         tray = new TrayIcon(
-            open: window.ShowFromTray,
+            click: ClickTray,
+            open: OpenWindow,
+            quick: OpenPanel,
+            startup: window.ToggleStartup,
             toggle: () => session.Update(p => p with { Enabled = !p.Enabled }),
             isEnabled: () => session.Profile.Enabled,
             exit: () =>
@@ -93,11 +128,12 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
                 Exit();
             });
         session.Changed += () => tray.SetTip(session.Device is { } device
-            ? $"wvin · {(session.Profile.Enabled ? "켜짐" : "꺼짐")}\n{device.Name}" : "wvin");
+            ? $"wvin · {(session.Profile.Enabled ? "켜짐" : "꺼짐")}\n{device.Name}" +
+              (session.Automatic ? $"\n자동 · {session.Profile.Headphone}" : "") : "wvin");
 
         var ui = DispatcherQueue.GetForCurrentThread();
-        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => ui.TryEnqueue(window.ShowFromTray), null, -1, false);
-        session.Refresh();
+        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => ui.TryEnqueue(OpenWindow), null, -1, false);
+        session.Start();
         if (!background)
             window.ShowFromTray();
     }

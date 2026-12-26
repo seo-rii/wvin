@@ -18,10 +18,10 @@ public sealed class ProfileStore(string directory)
         try
         {
             var profile = JsonSerializer.Deserialize<Profile>(File.ReadAllBytes(path), Json);
-            if (profile is { Sliders.Length: 10, Correction: not null })
-                return profile;
+            if (profile is not null)
+                return ProfileExchange.Validate(profile);
         }
-        catch (JsonException) { }
+        catch (Exception ex) when (ex is JsonException or FormatException) { }
         // Keep the unreadable file for inspection instead of overwriting it.
         File.Move(path, path + ".bad", overwrite: true);
         return new Profile();

@@ -1,27 +1,97 @@
-# Starts the app, requires a visible window, and saves a screenshot and any errors.
+# Smoke-test the published app without installing an audio effect or changing a profile.
 param([string]$App, [string]$Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class WvinSmoke {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")]
+    public static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowW(string className, string title);
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    [DllImport("user32.dll")]
+    public static extern bool PostMessageW(IntPtr window, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+}
+'@
+
+function Assert-WvinWindow([IntPtr]$Handle, [int]$SliderCount, [string]$File) {
+    $owner = 0
+    [void][WvinSmoke]::GetWindowThreadProcessId($Handle, [ref]$owner)
+    if ($owner -ne $process.Id -or ![WvinSmoke]::IsWindowVisible($Handle)) {
+        throw "Missing wvin window for $File"
+    }
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Slider')
+    $sliders = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    Write-Host "$($root.Current.Name) - $($sliders.Count) sliders"
+    if ($sliders.Count -ne $SliderCount) { throw "Expected $SliderCount sliders" }
+
+    # Capture only this app, even when running the check on a developer's desktop.
+    $area = $root.Current.BoundingRectangle
+    $image = [System.Drawing.Bitmap]::new([int]$area.Width, [int]$area.Height)
+    $graphics = [System.Drawing.Graphics]::FromImage($image)
+    try {
+        $dc = $graphics.GetHdc()
+        try { [void][WvinSmoke]::PrintWindow($Handle, $dc, 2) }
+        finally { $graphics.ReleaseHdc($dc) }
+        $image.Save((Join-Path $Out $File), [System.Drawing.Imaging.ImageFormat]::Png)
+    }
+    finally { $graphics.Dispose(); $image.Dispose() }
+}
+
 $started = Get-Date
 $process = Start-Process $App -PassThru
-$visible = $false
-for ($i = 0; $i -lt 40 -and -not $process.HasExited; $i++) {
-    Start-Sleep -Milliseconds 500
+try {
+    for ($i = 0; $i -lt 40 -and !$process.HasExited -and $process.MainWindowHandle -eq [IntPtr]::Zero; $i++) {
+        Start-Sleep -Milliseconds 500
+        $process.Refresh()
+    }
+    Start-Sleep -Seconds 2
     $process.Refresh()
-    if ($process.MainWindowHandle -ne 0) { $visible = $true; break }
+    if ($process.HasExited -or !$process.Responding) { throw "wvin failed to start ($($process.ExitCode))" }
+    Assert-WvinWindow $process.MainWindowHandle 17 'screen.png'
+
+    # Exercise the same notification as Explorer's left click. Respect an existing opt-out.
+    if ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\wvin', 'QuickPanel', 1) -ne 0) {
+        $tray = [WvinSmoke]::FindWindowW('wvin-tray', 'wvin')
+        $owner = 0
+        [void][WvinSmoke]::GetWindowThreadProcessId($tray, [ref]$owner)
+        if ($owner -ne $process.Id) { throw 'Missing tray callback window' }
+        [void][WvinSmoke]::PostMessageW($tray, 0x8001, 1, 0x0202)
+        Start-Sleep -Milliseconds 1500
+        $panel = [WvinSmoke]::FindWindowW('WinUIDesktopWin32WindowClass', 'wvin 빠른 설정')
+        Assert-WvinWindow $panel 11 'panel.png'
+        $window = [WvinSmoke+Rect]::new()
+        $client = [WvinSmoke+Rect]::new()
+        if (![WvinSmoke]::GetWindowRect($panel, [ref]$window) -or
+            ![WvinSmoke]::GetClientRect($panel, [ref]$client) -or
+            $window.Right - $window.Left -ne $client.Right -or
+            $window.Bottom - $window.Top -ne $client.Bottom) {
+            throw 'Quick panel should have no non-client frame'
+        }
+        [void][WvinSmoke]::PostMessageW($tray, 0x8001, 1, 0x0202)
+        Start-Sleep -Milliseconds 600
+        if ($process.HasExited -or [WvinSmoke]::IsWindowVisible($panel)) { throw 'Tray toggle failed' }
+    }
 }
-Start-Sleep 3
-$process.Refresh()
-Write-Host "exited=$($process.HasExited) window=$visible title='$($process.MainWindowTitle)'"
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$image = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
-[System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-$image.Save("$Out/screen.png")
-$log = "$env:LOCALAPPDATA/wvin/error.log"
-$failed = Test-Path $log
-if ($failed) { Get-Content $log }
-Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started; Level = 1, 2 } -ErrorAction SilentlyContinue |
-    ForEach-Object { $_.Message }
-if ($process.HasExited -or -not $visible -or $failed) { throw 'The app window did not open.' }
-Stop-Process $process
+finally {
+    if (!$process.HasExited) { Stop-Process -InputObject $process }
+    $log = "$env:LOCALAPPDATA/wvin/error.log"
+    if ((Test-Path $log) -and (Get-Item $log).LastWriteTime -ge $started) {
+        Get-Content $log -Tail 25
+        throw 'wvin logged an error during startup.'
+    }
+}

@@ -1,14 +1,17 @@
 using System.Runtime.InteropServices;
+using Wvin.Core;
 
 namespace Wvin.Windows;
 
-public sealed record AudioDevice(string Id, string Name, bool IsDefault);
+public sealed record AudioDevice(string Id, string Name, bool IsDefault, string? DetectedPreset = null);
 
 /// <summary>Lists active outputs and reports when they, or the default one, change.</summary>
 public sealed class AudioDevices : IDisposable
 {
     private readonly IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
     private readonly Listener listener;
+    private IAudioEndpointVolume? volume;
+    private string? volumeId;
 
     /// <summary>Raised on a system thread.</summary>
     public event Action? Changed;
@@ -21,6 +24,7 @@ public sealed class AudioDevices : IDisposable
 
     public IReadOnlyList<AudioDevice> List()
     {
+        volume = null; // An audio service restart invalidates the previous interface.
         const int render = 0, multimedia = 1, active = 1;
         string? defaultId = null;
         if (enumerator.GetDefaultAudioEndpoint(render, multimedia, out var preferred) >= 0)
@@ -32,16 +36,58 @@ public sealed class AudioDevices : IDisposable
         {
             devices.Item(i, out var device);
             device.GetId(out string id);
-            list.Add(new AudioDevice(id, Name(device) ?? id, id == defaultId));
+            string name = Name(device) ?? id;
+            list.Add(new AudioDevice(id, name, id == defaultId, HardwareDetection.PresetFor(id, name)));
         }
         return [.. list.OrderByDescending(d => d.IsDefault).ThenBy(d => d.Name)];
+    }
+
+    /// <summary>Known LE Audio outputs may retain a previous EQ until the next connection callback.</summary>
+    public IReadOnlyList<AudioDevice> UnpluggedBuds()
+    {
+        var result = new List<AudioDevice>();
+        const int render = 0, unplugged = 8;
+        try
+        {
+            enumerator.EnumAudioEndpoints(render, unplugged, out var endpoints);
+            endpoints.GetCount(out uint count);
+            for (uint i = 0; i < count; i++)
+            {
+                endpoints.Item(i, out var endpoint);
+                endpoint.GetId(out string id);
+                if (HardwareDetection.PresetFor(id, "") == DevicePresets.Buds)
+                    result.Add(new(id, DevicePresets.Buds, false, DevicePresets.Buds));
+            }
+        }
+        catch (COMException) { } // A connection may have changed during enumeration.
+        return result;
+    }
+
+    /// <summary>Endpoint gain relative to full volume, not a sound pressure measurement.</summary>
+    public double? ReadVolumeDb(string id)
+    {
+        try
+        {
+            if (volume is null || volumeId != id)
+            {
+                enumerator.GetDevice(id, out var device);
+                device.Activate(typeof(IAudioEndpointVolume).GUID, 23, 0, out volume);
+                volumeId = id;
+            }
+            volume.GetMasterVolumeLevel(out float db);
+            return float.IsFinite(db) ? db : null;
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException)
+        {
+            volume = null;
+            return null;
+        }
     }
 
     private static string? Name(IMMDevice device)
     {
         device.OpenPropertyStore(0, out var store);
-        var friendlyName = new PropertyKey(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 14);
-        store.GetValue(friendlyName, out var value);
+        store.GetValue(FriendlyName, out var value);
         try { return value.Type == 31 ? Marshal.PtrToStringUni(value.Pointer) : null; }
         finally { PropVariantClear(ref value); }
     }
@@ -61,8 +107,18 @@ public sealed class AudioDevices : IDisposable
             if (flow == 0 && role == 1)
                 changed();
         }
-        public void OnPropertyValueChanged(string id, PropertyKey key) { }
+        public void OnPropertyValueChanged(string id, PropertyKey key)
+        {
+            // Bluetooth may publish its final name after the device first becomes active.
+            if (key == FriendlyName || key == AdapterName || key == Enumerator || key == FormFactor)
+                changed();
+        }
     }
+
+    private static readonly PropertyKey FriendlyName = new(new("a45c254e-df1c-4efd-8020-67d146a850e0"), 14);
+    private static readonly PropertyKey AdapterName = new(new("b3f8fa53-0004-438e-9003-51a46e139bfc"), 6);
+    private static readonly PropertyKey Enumerator = new(FriendlyName.Format, 24);
+    private static readonly PropertyKey FormFactor = new(new("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0);
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private readonly record struct PropertyKey(Guid Format, uint Id);
@@ -97,10 +153,21 @@ public sealed class AudioDevices : IDisposable
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
-        void Activate(in Guid iid, int context, nint parameters, out nint result);
+        void Activate(in Guid iid, int context, nint parameters, out IAudioEndpointVolume result);
         void OpenPropertyStore(int access, out IPropertyStore store);
         void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         void GetState(out int state);
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioEndpointVolume
+    {
+        void RegisterControlChangeNotify(nint callback);
+        void UnregisterControlChangeNotify(nint callback);
+        void GetChannelCount(out uint channels);
+        void SetMasterVolumeLevel(float level, nint context);
+        void SetMasterVolumeLevelScalar(float level, nint context);
+        void GetMasterVolumeLevel(out float db);
     }
 
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
