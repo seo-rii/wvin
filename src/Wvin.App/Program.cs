@@ -25,9 +25,14 @@ internal static class Program
             WinRT.ComWrappersSupport.InitializeComWrappers();
             Application.Start(_ =>
             {
-                SynchronizationContext.SetSynchronizationContext(
-                    new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-                new WvinApp(show, background: args.Contains("--background"));
+                // Report initialization failures before they cross the native WinUI callback.
+                try
+                {
+                    SynchronizationContext.SetSynchronizationContext(
+                        new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+                    new WvinApp(show, background: args.Contains("--background"));
+                }
+                catch (Exception ex) { Fail(ex); }
             });
         }
         catch (Exception ex) { Fail(ex); }
@@ -71,7 +76,6 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
         this.show = show;
         this.background = background;
         UnhandledException += (_, e) => Program.Fail(e.Exception);
-        Resources.MergedDictionaries.Add(new XamlControlsResources());
     }
 
     public IXamlType GetXamlType(Type type) => metadata.GetXamlType(type);
@@ -80,6 +84,8 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Application.Resources is not ready in the constructor of this code-only app.
+        Resources.MergedDictionaries.Add(new XamlControlsResources());
         var session = new Session();
         window = new MainWindow(session);
         tray = new TrayIcon(
