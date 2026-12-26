@@ -141,7 +141,11 @@ internal sealed partial class MainWindow : Window
         });
         On(preamp, (p, v) => p with { PreampDb = v });
         On(balance, (p, v) => p with { Balance = v / 100 });
-        On(strength, (p, v) => p with { CorrectionStrength = v / 100 });
+        strength.ValueChanged += (_, e) =>
+        {
+            if (!loading)
+                session.SetStrength(e.NewValue / 100);
+        };
         On(attenuation, (p, v) => p with { AttenuationDb = v });
         On(ceiling, (p, v) => p with { CeilingDb = v });
         On(release, (p, v) => p with { ReleaseMs = v });
@@ -157,7 +161,7 @@ internal sealed partial class MainWindow : Window
         {
             correctionRequest++;
             fileStatus.Visibility = Visibility.Collapsed;
-            session.Update(p => p with { Headphone = null, Correction = [] });
+            session.SetManual(p => p with { Headphone = null, Correction = [] });
         };
         search.TextChanged += async (_, e) =>
         {
@@ -267,7 +271,7 @@ internal sealed partial class MainWindow : Window
             var curve = await catalog.GetAsync(chosen);
             if (session.Device?.Id != target?.Id || request != correctionRequest)
                 return; // the user moved to another device meanwhile
-            session.Update(p => p with { Headphone = chosen.Name, Correction = [.. curve.Points], CorrectionStrength = 1 });
+            session.SetManual(p => p with { Headphone = chosen.Name, Correction = [.. curve.Points], CorrectionStrength = 1 });
             search.Text = "";
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or FormatException)

@@ -14,7 +14,7 @@ public static class ProfileExchange
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    public static string Export(Profile p) => JsonSerializer.Serialize(Validate(p), Json);
+    public static string Export(Profile p) => JsonSerializer.Serialize(Validate(p) with { Automatic = null }, Json);
 
     public static Profile ReadJson(string text)
     {
@@ -36,7 +36,7 @@ public static class ProfileExchange
             p.Correction is null or { Length: > 4096 } ||
             p.Correction.Any(v => !In(v.Hz, 0.01, 384000) || !In(v.Db, -80, 40)) ||
             p.Headphone is { Length: > 256 } || p.Headphone?.Any(char.IsControl) == true ||
-            !In(p.CorrectionStrength, 0, 1) || !In(p.Balance, -1, 1) ||
+            !In(p.CorrectionStrength, 0, 1) || !In(p.Automatic?.Strength ?? 1, 0, 1) || !In(p.Balance, -1, 1) ||
             !In(p.PreampDb, -60, 6) || !In(p.AttenuationDb, 0, 30) ||
             !In(p.CeilingDb, -30, 0) || !In(p.ReleaseMs, 5, 1000) || !In(p.LoudnessStrength, 0, 1))
             throw new FormatException("설정값 또는 주파수 범위를 확인하세요.");

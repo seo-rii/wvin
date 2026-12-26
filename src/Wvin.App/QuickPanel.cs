@@ -25,10 +25,12 @@ internal sealed partial class QuickPanel : Window
     private readonly Slider balance = new() { Minimum = -100, Maximum = 100, StepFrequency = 1 };
     private readonly TextBlock balanceText = Note("");
     private readonly TextBlock status = Note("");
+    private readonly TextBlock preset = Note("");
     private readonly StackPanel page;
     private readonly UISettings uiSettings = new();
     private readonly TranslateTransform slide = new();
     private readonly Stopwatch motion = new();
+    private readonly SubclassProc frameProc = BorderlessFrame;
     private double progress, from;
     private PointInt32 anchor;
     private int margin;
@@ -49,8 +51,7 @@ internal sealed partial class QuickPanel : Window
         presenter.IsAlwaysOnTop = true;
         presenter.SetBorderAndTitleBar(false, false);
         AppWindow.SetPresenter(presenter);
-        int rounded = 2; // DWMWCP_ROUND
-        DwmSetWindowAttribute(WinRT.Interop.WindowNative.GetWindowHandle(this), 33, ref rounded, sizeof(int));
+        RemoveDialogFrame();
 
         bands = new EqualizerBands(session, compact: true);
         bands.BandHighlighted += text => gain.Text = text;
@@ -84,7 +85,9 @@ internal sealed partial class QuickPanel : Window
         card.Padding = new Thickness(10, 10, 10, 12);
         var balanceRow = Stack(Row(new TextBlock { Text = "좌우 밸런스", FontWeight = FontWeights.SemiBold }, balanceText), balance);
         balanceRow.Spacing = 3;
-        var controls = Stack(Row(heading, enabled), device, card, balanceRow);
+        var output = Stack(device, preset);
+        output.Spacing = 5;
+        var controls = Stack(Row(heading, enabled), output, card, balanceRow);
         controls.Padding = new Thickness(18, 10, 18, 9);
         controls.Spacing = 12;
         var footer = Card(Row(status, settings));
@@ -175,7 +178,7 @@ internal sealed partial class QuickPanel : Window
         double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
         margin = (int)Math.Round(12 * scale);
         int width = Math.Min((int)Math.Round(424 * scale), workArea.Width - 2 * margin);
-        int height = Math.Min((int)Math.Ceiling(contentHeight * scale) + 2, workArea.Height - 2 * margin);
+        int height = Math.Min((int)Math.Ceiling(contentHeight * scale), workArea.Height - 2 * margin);
         int x = workArea.X + workArea.Width - width - margin;
         int y = workArea.Y + workArea.Height - height - margin;
         anchor = new PointInt32(x, y);
@@ -236,6 +239,8 @@ internal sealed partial class QuickPanel : Window
             ShowDevices(device, session);
             device.IsEnabled = enabled.IsEnabled = balance.IsEnabled = reset.IsEnabled = session.Device is not null;
             enabled.IsOn = p.Enabled;
+            preset.Visibility = p.Headphone is null ? Visibility.Collapsed : Visibility.Visible;
+            preset.Text = $"{(session.Automatic ? "자동" : "수동")}  ·  {p.Headphone}  ·  {p.CorrectionStrength:P0}";
             bands.Show(p);
             balance.Value = p.Balance * 100;
             balanceText.Text = p.Balance == 0 ? "가운데" : $"{(p.Balance < 0 ? "왼쪽" : "오른쪽")} {Math.Abs(p.Balance) * 100:0}%";
@@ -244,6 +249,36 @@ internal sealed partial class QuickPanel : Window
         finally { loading = false; }
     }
 
+    private void RemoveDialogFrame()
+    {
+        // A non-resizable WinUI tool presenter can keep a classic raised dialog frame
+        // even after SetBorderAndTitleBar(false, false). It sits outside the XAML tree.
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        // AppWindow reasserts the style on activation. Give its non-client area to the
+        // acrylic surface instead. The panel has neither a title bar nor resize handles.
+        SetWindowSubclass(hwnd, frameProc, 1, 0);
+        Closed += (_, _) => RemoveWindowSubclass(hwnd, frameProc, 1);
+        const uint frameChanged = 0x20, noMoveSizeZOrderOrActivate = 0x17;
+        SetWindowPos(hwnd, 0, 0, 0, 0, 0, frameChanged | noMoveSizeZOrderOrActivate);
+        int rounded = 2, noColor = -2; // DWMWCP_ROUND, DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(hwnd, 33, ref rounded, sizeof(int));
+        DwmSetWindowAttribute(hwnd, 34, ref noColor, sizeof(int));
+    }
+
+    private delegate nint SubclassProc(nint window, uint message, nint w, nint l, nuint id, nuint data);
+    private static nint BorderlessFrame(nint window, uint message, nint w, nint l, nuint id, nuint data) =>
+        message switch
+        {
+            0x83 => 0, // WM_NCCALCSIZE: all pixels belong to the client
+            0x85 => 0, // WM_NCPAINT
+            0x86 => DefSubclassProc(window, message, w, -1), // WM_NCACTIVATE without repainting the edge
+            _ => DefSubclassProc(window, message, w, l)
+        };
+
+    [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(nint hwnd, SubclassProc proc, nuint id, nuint data);
+    [DllImport("comctl32.dll")] private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc proc, nuint id);
+    [DllImport("comctl32.dll")] private static extern nint DefSubclassProc(nint hwnd, uint message, nint w, nint l);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out PointInt32 point);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);

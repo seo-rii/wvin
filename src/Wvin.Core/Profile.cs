@@ -1,4 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace Wvin.Core;
+
+// Per-endpoint preference. Null is the default for existing profiles.
+public sealed record PresetPreference(bool Enabled, double Strength);
 
 /// <summary>Everything the user sets for one output device.</summary>
 public sealed record Profile
@@ -10,6 +15,18 @@ public sealed record Profile
     public string? Headphone { get; init; }
     public CurvePoint[] Correction { get; init; } = [];
     public double CorrectionStrength { get; init; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PresetPreference? Automatic { get; init; }
+
+    // Leave the saved manual curve intact while a detected preset drives the engine.
+    public Profile Resolve(string? detected)
+    {
+        if (detected is null || Automatic is { Enabled: false })
+            return this;
+        var applied = DevicePresets.Apply(this, detected);
+        double strength = Automatic?.Strength ?? (Headphone == detected ? CorrectionStrength : 1);
+        return applied with { CorrectionStrength = strength };
+    }
     public double[] Sliders { get; init; } = new double[SliderHz.Length];
     public bool AutoPreamp { get; init; } = true;
     public double PreampDb { get; init; }

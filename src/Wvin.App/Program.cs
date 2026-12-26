@@ -128,11 +128,12 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
                 Exit();
             });
         session.Changed += () => tray.SetTip(session.Device is { } device
-            ? $"wvin · {(session.Profile.Enabled ? "켜짐" : "꺼짐")}\n{device.Name}" : "wvin");
+            ? $"wvin · {(session.Profile.Enabled ? "켜짐" : "꺼짐")}\n{device.Name}" +
+              (session.Automatic ? $"\n자동 · {session.Profile.Headphone}" : "") : "wvin");
 
         var ui = DispatcherQueue.GetForCurrentThread();
         ThreadPool.RegisterWaitForSingleObject(show, (_, _) => ui.TryEnqueue(OpenWindow), null, -1, false);
-        session.Refresh();
+        session.Start();
         if (!background)
             window.ShowFromTray();
     }

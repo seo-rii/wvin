@@ -104,6 +104,8 @@ internal sealed class TrayIcon : IDisposable
     {
         const int size = 32;
         var pixels = new byte[size * size * 4];
+        var mask = new byte[size * size / 8];
+        Array.Fill(mask, (byte)0xFF); // Keep the background transparent on non-alpha render paths too.
         foreach (var (left, top, bottom) in new[] { (4, 13, 25), (13, 5, 27), (22, 10, 21) })
             for (int y = top; y <= bottom; y++)
                 for (int x = left; x < left + 6; x++)
@@ -112,9 +114,10 @@ internal sealed class TrayIcon : IDisposable
                     if (corner)
                         continue;
                     int at = (y * size + x) * 4;
+                    mask[(y * size + x) / 8] &= (byte)~(0x80 >> (x % 8));
                     (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = (0x9A, 0xB4, 0x2F, 0xFF); // BGRA teal
                 }
-        return CreateIcon(GetModuleHandleW(null), size, size, 1, 32, new byte[size * size / 8], pixels);
+        return CreateIcon(GetModuleHandleW(null), size, size, 1, 32, mask, pixels);
     }
 
     private delegate nint WindowProcedure(nint hwnd, uint message, nint w, nint l);

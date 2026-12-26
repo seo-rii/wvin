@@ -15,6 +15,9 @@ internal sealed partial class MainWindow
         IsTextSearchEnabled = true, MaxDropDownHeight = 360
     };
     private readonly Button buds = new() { Content = DevicePresets.Buds };
+    private readonly ToggleSwitch automatic = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
+    private readonly TextBlock detected = Note("");
+    private Grid automaticRow = null!;
     private readonly Button import = new() { Content = "가져오기" };
     private readonly Button export = new() { Content = "내보내기" };
     private readonly TextBlock fileStatus = Note("");
@@ -24,6 +27,17 @@ internal sealed partial class MainWindow
 
     private void BuildPresets(StackPanel page)
     {
+        Name(automatic, "기기에 맞춰 자동 보정");
+        automaticRow = Row(Describe("기기에 맞춰 자동 보정", detected), automatic);
+        automatic.Toggled += (_, _) =>
+        {
+            if (loading)
+                return;
+            correctionRequest++;
+            fileStatus.Visibility = Visibility.Collapsed;
+            session.SetAutomatic(automatic.IsOn);
+        };
+        ToolTipService.SetToolTip(automatic, "끄면 이 기기의 수동 보정으로 돌아갑니다. 직접 선택하거나 가져오면 수동으로 전환됩니다.");
         Name(laptops, "노트북 내장 스피커");
         foreach (string model in DevicePresets.LaptopNames)
             laptops.Items.Add(model);
@@ -41,7 +55,7 @@ internal sealed partial class MainWindow
         export.Click += async (_, _) => await PickProfileAsync(save: true);
         fileStatus.Visibility = Visibility.Collapsed;
         page.Children.Add(Row(Section("기기 보정"), buttons));
-        page.Children.Add(Card(Stack(Row(laptops, buds), search, Row(headphone, clear),
+        page.Children.Add(Card(Stack(automaticRow, Row(laptops, buds), search, Row(headphone, clear),
             Row(strength, strengthLabel), fileStatus)));
         ToolTipService.SetToolTip(buds, "기본 EQ에서 강조된 저음을 줄이고 고음을 살짝 보완합니다.");
         ToolTipService.SetToolTip(laptops, "공개 측정 경향을 참고한 wvin 프리셋입니다. 모델과 세대를 확인하세요.");
@@ -54,11 +68,15 @@ internal sealed partial class MainWindow
         correctionRequest++;
         search.Text = "";
         fileStatus.Visibility = Visibility.Collapsed;
-        session.Update(p => DevicePresets.Apply(p, model));
+        session.SetManual(p => DevicePresets.Apply(p, model));
     }
 
     private void RenderPresets(Profile p)
     {
+        string? model = session.Device?.DetectedPreset;
+        automaticRow.Visibility = model is null ? Visibility.Collapsed : Visibility.Visible;
+        automatic.IsOn = session.Automatic;
+        detected.Text = session.Automatic ? $"{model}  ·  자동 선택됨" : $"감지된 기기  ·  {model}";
         laptops.IsEnabled = buds.IsEnabled = search.IsEnabled = session.Device is not null;
         import.IsEnabled = export.IsEnabled = !picking && session.Device is not null;
         laptops.SelectedIndex = p.Headphone is null ? -1 : laptops.Items.IndexOf(p.Headphone);
@@ -136,7 +154,7 @@ internal sealed partial class MainWindow
             }
             correctionRequest++;
             search.Text = "";
-            session.Update(_ => profile);
+            session.SetManual(_ => profile);
             FileResult($"{source.Name}을 적용했습니다.");
         }
         catch (FormatException ex) { FileResult(ex.Message); }

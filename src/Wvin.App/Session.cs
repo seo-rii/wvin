@@ -18,10 +18,12 @@ internal sealed class Session : IDisposable
     private readonly DispatcherQueueTimer status;
     private bool followDefault = true;
     private bool dirty;
+    private Profile manual = new();
 
     public IReadOnlyList<AudioDevice> Devices { get; private set; } = [];
     public AudioDevice? Device { get; private set; }
     public Profile Profile { get; private set; } = new();
+    public bool Automatic => Device?.DetectedPreset is not null && manual.Automatic?.Enabled != false;
     public double? VolumeDb { get; private set; }
     public DspSettings Dsp => Profile.ToDsp(VolumeDb);
     private bool TrackVolume => Profile.EqualLoudness && Profile.FollowVolume;
@@ -55,6 +57,16 @@ internal sealed class Session : IDisposable
 
     public string EngineText { get; private set; } = "";
 
+    public void Start()
+    {
+        Refresh();
+        // Prepare the first samples on an already installed Buds endpoint before
+        // Bluetooth reconnects. Leave unrelated and manually configured devices alone.
+        foreach (var buds in devices.UnpluggedBuds())
+            if (!Devices.Any(d => d.Id == buds.Id) && deployment.IsAttached(buds.Id))
+                Prepare(buds);
+    }
+
     private string ReadEngineText() => Device is null ? "출력 기기가 없습니다."
         : !IsAttached ? "이 기기에 설정되지 않았습니다."
         : backend.GetStatus(Device.Id) is { Active: true } status
@@ -64,9 +76,42 @@ internal sealed class Session : IDisposable
     public void Refresh()
     {
         Commit();
+        var previous = Devices;
         Devices = devices.List();
-        var next = (followDefault ? null : Devices.FirstOrDefault(d => d.Id == Device?.Id)) ?? Devices.FirstOrDefault();
+        bool DetectedNow(AudioDevice d) => d.DetectedPreset is not null &&
+            !previous.Any(old => old.Id == d.Id && old.DetectedPreset == d.DetectedPreset);
+        var buds = Devices.FirstOrDefault(d => d.DetectedPreset == DevicePresets.Buds && DetectedNow(d));
+        var selected = Devices.FirstOrDefault(d => d.Id == Device?.Id);
+        var preferred = Devices.FirstOrDefault(d => d.IsDefault);
+        if (selected is null || preferred?.Id != previous.FirstOrDefault(d => d.IsDefault)?.Id)
+            followDefault = true;
+        // On connection show the Buds even if Windows has not yet announced a new default.
+        // This selection never changes the system playback routing.
+        if (buds is not null && previous.Count > 0)
+        {
+            selected = buds;
+            followDefault = buds.IsDefault;
+        }
+        var next = (followDefault ? preferred : selected) ?? Devices.FirstOrDefault();
         Switch(next);
+
+        // Prime other newly connected outputs too, for apps routed to a non-default endpoint.
+        foreach (var d in Devices.Where(d => d.Id != next?.Id && DetectedNow(d)))
+            Prepare(d);
+    }
+
+    private void Prepare(AudioDevice device)
+    {
+        try
+        {
+            var saved = store.Load(device.Id);
+            if (saved.Automatic?.Enabled != false)
+                Apply(device, saved.Resolve(device.DetectedPreset));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Problem = $"{device.Name} · {ex.Message}";
+        }
     }
 
     public void Select(AudioDevice device)
@@ -81,7 +126,8 @@ internal sealed class Session : IDisposable
         if (Device is null)
             return;
         bool wasTracking = TrackVolume;
-        Profile = change(Profile);
+        manual = change(manual);
+        Profile = manual.Resolve(Device.DetectedPreset);
         if (wasTracking != TrackVolume)
             MonitorOutput();
         if (!dirty)
@@ -89,6 +135,19 @@ internal sealed class Session : IDisposable
         dirty = true;
         Changed?.Invoke();
     }
+
+    public void SetAutomatic(bool enabled) => Update(p => p with
+    {
+        Automatic = new(enabled, p.Automatic?.Strength ??
+            (p.Headphone == Device?.DetectedPreset ? p.CorrectionStrength : 1))
+    });
+
+    public void SetStrength(double strength) => Update(p => Automatic
+        ? p with { Automatic = new(true, strength) }
+        : p with { CorrectionStrength = strength });
+
+    public void SetManual(Func<Profile, Profile> change) => Update(p =>
+        change(p) with { Automatic = new(false, p.Automatic?.Strength ?? 1) });
 
     /// <summary>Runs the elevated helper. False when the user declined or it failed.</summary>
     public async Task<bool> SetUpAsync(params string[] arguments)
@@ -114,11 +173,14 @@ internal sealed class Session : IDisposable
 
     private void Switch(AudioDevice? device)
     {
+        bool lostDetection = Automatic && Device?.Id == device?.Id && device?.DetectedPreset is null;
         Device = device;
-        Profile = device is null ? new Profile() : store.Load(device.Id);
+        manual = device is null ? new Profile() : store.Load(device.Id);
+        Profile = manual.Resolve(device?.DetectedPreset);
+        Problem = null;
         EngineText = ReadEngineText();
         MonitorOutput();
-        if (TrackVolume)
+        if (TrackVolume || Automatic || lostDetection)
             Write(saveProfile: false);
         Changed?.Invoke();
     }
@@ -157,14 +219,30 @@ internal sealed class Session : IDisposable
         try
         {
             if (saveProfile)
-                store.Save(Device.Id, Profile);
-            if (Directory.Exists(ApoBackend.DefaultDirectory))
-                backend.Apply(Device.Id, Dsp);
+                store.Save(Device.Id, manual);
             Problem = null;
+            Apply(Device, Profile);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Problem = ex.Message;
+        }
+    }
+
+    private void Apply(AudioDevice device, Profile profile)
+    {
+        try
+        {
+            if (Directory.Exists(ApoBackend.DefaultDirectory))
+            {
+                double? volume = device.Id == Device?.Id ? VolumeDb :
+                    profile.EqualLoudness && profile.FollowVolume ? devices.ReadVolumeDb(device.Id) : null;
+                backend.Apply(device.Id, profile.ToDsp(volume));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Problem = $"{device.Name} · {ex.Message}";
         }
     }
 
