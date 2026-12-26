@@ -18,7 +18,7 @@ internal sealed partial class EqualizerBands : Grid
     {
         this.session = session;
         double height = compact ? 112 : 150;
-        var backdrop = Waveform.Backdrop(owner, session, height);
+        var backdrop = Waveform.Backdrop(owner, session, height, compact);
         SetColumnSpan(backdrop, sliders.Length);
         Children.Add(backdrop);
         for (int i = 0; i < sliders.Length; i++)

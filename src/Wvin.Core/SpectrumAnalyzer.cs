@@ -41,6 +41,16 @@ public sealed class SpectrumAnalyzer
 
     public static double Frequency(int band) => 31.25 * Math.Pow(2, band / 5.0);
 
+    // Five narrow columns per octave. Use the loudest one closest to each slider.
+    public static float SliderLevel(ReadOnlySpan<float> levels, int slider)
+    {
+        int center = slider * 5;
+        float level = 0;
+        for (int i = Math.Max(0, center - 2); i <= Math.Min(BandCount - 1, center + 2); i++)
+            level = Math.Max(level, levels[i]);
+        return level;
+    }
+
     // Pack two real channels in one complex FFT. Looking at both mirrored bins below
     // preserves stereo energy even when the left and right channels cancel in mono.
     public void Push(float left, float right)

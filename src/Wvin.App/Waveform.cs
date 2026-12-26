@@ -32,21 +32,78 @@ internal static class Waveform
     }
 
     // A small, soft-edged alpha field stretched behind the sliders. No hit targets or extra layout row.
-    public static Image Backdrop(Window owner, Session session, double height)
+    public static Image Backdrop(Window owner, Session session, double height, bool compact)
     {
         const int width = PeakHistory.Count, rows = 48;
         var bitmap = new WriteableBitmap(width, rows);
         var pixels = new byte[width * rows * 4];
         var system = new UISettings();
-        var accessibility = new AccessibilitySettings();
         var image = new Image
         {
             Height = height, VerticalAlignment = VerticalAlignment.Top, Stretch = Stretch.Fill,
             IsHitTestVisible = false, Source = bitmap
         };
+        void Present()
+        {
+            using var buffer = bitmap.PixelBuffer.AsStream();
+            buffer.Write(pixels);
+            bitmap.Invalidate();
+            image.Opacity = 1;
+        }
+
+        var heights = new double[Profile.SliderHz.Length];
+        void DrawBars(float[]? levels)
+        {
+            if (levels is null)
+            {
+                Array.Clear(heights);
+                image.Opacity = 0;
+                return;
+            }
+            bool active = false;
+            for (int i = 0; i < heights.Length; i++)
+            {
+                double target = SpectrumAnalyzer.SliderLevel(levels, i);
+                heights[i] += (target - heights[i]) * (target > heights[i] ? 0.65 : 0.18);
+                if (heights[i] < 0.005) heights[i] = 0;
+                active |= heights[i] > 0;
+            }
+            if (!active)
+            {
+                image.Opacity = 0;
+                return;
+            }
+            bool dark = image.ActualTheme == ElementTheme.Dark;
+            var accent = system.GetColorValue(dark ? UIColorType.AccentLight2 : UIColorType.AccentDark1);
+            for (int x = 0; x < width; x++)
+            {
+                double column = (x + 0.5) * heights.Length / width;
+                double value = heights[(int)column];
+                double distance = Math.Abs(column % 1 - 0.5);
+                double edge = Math.Clamp((0.43 - distance) / 0.17, 0, 1);
+                for (int y = 0; y < rows; y++)
+                {
+                    double up = 1 - (y + 0.5) / rows;
+                    double top = Math.Clamp((value - up + 0.035) / 0.08, 0, 1);
+                    double fade = Math.Min(1, up * 12) * Math.Min(1, value * 10);
+                    double glow = 0.55 + 0.45 * Math.Min(1, up / Math.Max(0.01, value));
+                    int alpha = (int)((dark ? 84 : 64) * edge * top * fade * glow);
+                    SetPixel(x, y, accent, alpha);
+                }
+            }
+            Present();
+        }
+        void SetPixel(int x, int y, global::Windows.UI.Color accent, int alpha)
+        {
+            int pos = (y * width + x) * 4;
+            pixels[pos] = (byte)(accent.B * alpha / 255);
+            pixels[pos + 1] = (byte)(accent.G * alpha / 255);
+            pixels[pos + 2] = (byte)(accent.R * alpha / 255);
+            pixels[pos + 3] = (byte)alpha;
+        }
         Connect(owner, image, session, (peaks, _, motion) =>
         {
-            if (!motion || peaks.Silent || accessibility.HighContrast)
+            if (!motion || peaks.Silent)
             {
                 image.Opacity = 0;
                 return;
@@ -63,45 +120,40 @@ internal static class Waveform
                     double distance = Math.Abs((2.0 * y + 1) / rows - 1);
                     double fade = Math.Clamp((envelope + 0.1 - distance) / 0.24, 0, 1);
                     int alpha = (int)(strength * fade * (1 - 0.45 * distance));
-                    int pos = (y * width + x) * 4;
-                    pixels[pos] = (byte)(accent.B * alpha / 255);
-                    pixels[pos + 1] = (byte)(accent.G * alpha / 255);
-                    pixels[pos + 2] = (byte)(accent.R * alpha / 255);
-                    pixels[pos + 3] = (byte)alpha;
+                    SetPixel(x, y, accent, alpha);
                 }
             }
-            using var buffer = bitmap.PixelBuffer.AsStream();
-            buffer.Write(pixels);
-            bitmap.Invalidate();
-            image.Opacity = 1;
-        });
+            Present();
+        }, trayBars: compact ? DrawBars : null);
         return image;
     }
 
     /// <summary>Hidden WinUI windows stay loaded. Stop both meters when their view goes away.</summary>
     public static Action Connect(Window owner, FrameworkElement surface, Session session,
-        Action<PeakHistory, double, bool> draw, WaveArtwork? display = null, Action<string>? showLevel = null)
+        Action<PeakHistory, double, bool> draw, WaveArtwork? display = null, Action<string>? showLevel = null,
+        Action<float[]?>? trayBars = null)
     {
         var system = new UISettings();
+        var contrast = new AccessibilitySettings();
         var peaks = new PeakHistory();
         var timer = surface.DispatcherQueue.CreateTimer();
         var window = owner.AppWindow;
         IReadOnlyList<AudioDevice>? endpoints = null;
-        AudioDevices.OutputSpectrum? spectrum = null;
+        bool spectrum = false;
         var bands = new float[SpectrumAnalyzer.BandCount];
         string? output = null;
         long lastLabel = 0;
         float maximum = 0;
         bool motion = system.AnimationsEnabled;
         bool running = false;
-        bool Visible() => !session.IsShuttingDown && surface.IsLoaded && (display is not null || session.ShowWaveform) && window.IsVisible &&
+        bool Visible() => !session.IsShuttingDown && surface.IsLoaded &&
+            (display is not null || (session.ShowWaveform && system.AnimationsEnabled && !contrast.HighContrast)) && window.IsVisible &&
             window.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
 
         void Restart()
         {
             timer.Stop();
-            spectrum?.Dispose();
-            spectrum = null;
+            trayBars?.Invoke(null);
             peaks.Clear();
             endpoints = session.Devices;
             output = session.Device?.Id;
@@ -111,16 +163,16 @@ internal static class Waveform
             display?.ClearSpectrum();
             if (display?.SpectrumMode != true) draw(peaks, 0, motion);
             running = Visible();
+            spectrum = running && (display?.SpectrumMode ?? (trayBars is not null && session.TraySpectrum));
+            session.SetSpectrumVisible(surface, spectrum);
             if (!running) return;
-            if (display?.SpectrumMode == true && output is not null)
-                spectrum = new AudioDevices.OutputSpectrum(output);
             timer.Interval = TimeSpan.FromMilliseconds(16);
             timer.Start();
         }
         void Update()
         {
             if (Visible() != running || output != session.Device?.Id ||
-                (spectrum is not null && endpoints != session.Devices)) Restart();
+                (spectrum && endpoints != session.Devices)) Restart();
         }
         timer.Tick += (_, _) =>
         {
@@ -130,9 +182,9 @@ internal static class Waveform
                 return;
             }
             long now = Environment.TickCount64;
-            float? peak = session.ReadPeak();
+            float? peak = display is null && spectrum ? null : session.ReadPeak();
             maximum = Math.Max(maximum, peak ?? 0);
-            bool valid = spectrum?.Read(bands) ?? true;
+            bool valid = !spectrum || session.ReadSpectrum(bands);
             if (now - lastLabel >= 150 || lastLabel == 0)
             {
                 motion = system.AnimationsEnabled;
@@ -142,7 +194,12 @@ internal static class Waveform
                 lastLabel = now;
             }
             int ms;
-            if (spectrum is not null)
+            if (spectrum && display is null)
+            {
+                trayBars!(valid ? bands : null);
+                ms = valid ? 33 : 1000;
+            }
+            else if (spectrum)
             {
                 bool active = display!.DrawSpectrum(bands, motion);
                 ms = !valid ? 1000 : !motion ? 250 : active ? 20 : 66;
@@ -166,7 +223,13 @@ internal static class Waveform
         };
         owner.Activated += (_, _) => Update();
         session.Changed += Update;
-        if (display is null) session.WaveformChanged += Update;
+        if (display is null)
+        {
+            session.WaveformChanged += Restart;
+            // HighContrastChanged subscription can fail for an unpackaged WinUI desktop app.
+            // Recheck settings on theme changes and activation, and before each visible frame.
+            surface.ActualThemeChanged += (_, _) => Update();
+        }
         return Restart;
     }
 }

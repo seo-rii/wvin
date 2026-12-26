@@ -29,7 +29,9 @@ Windows 오디오 엔진 (audiodg.exe) ── wvinapo.dll ── native/dsp
 
 전체 창과 빠른 설정은 같은 세션을 사용합니다. 주파수 응답 그래프는 적용할 보정 곡선을 그립니다. 슬라이더 뒤의 [배경 파형](../src/Wvin.App/Waveform.cs)과 별도 창의 기본 파형은 선택한 재생 장치의 [Windows 피크 음량](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue)만 읽습니다. 이 값은 보정 엔진이 작동하는지, 실제 청취 위치에서 얼마나 큰 소리가 나는지 알려 주지 않습니다.
 
-이퀄라이저 디스플레이가 보일 때만 [OutputSpectrum](../src/Wvin.Windows/OutputSpectrum.cs)이 선택한 출력의 공유 모드 루프백 스트림을 엽니다. 작업 스레드에서 [SpectrumAnalyzer](../src/Wvin.Core/SpectrumAnalyzer.cs)가 Hann 창과 FFT로 약 31 Hz부터 16 kHz까지 옥타브당 다섯 구간의 크기를 계산합니다. 좌우 채널의 에너지를 함께 반영하며 저역에서는 여러 막대가 가장 가까운 FFT 구간을 공유할 수 있습니다. UI에는 막대 높이만 전달합니다. 모드 변경, 출력 전환, 숨김 또는 최소화 시 스트림을 닫고 샘플 버퍼를 비웁니다.
+빠른 설정이나 디스플레이에 주파수 막대가 보일 때만 [OutputSpectrum](../src/Wvin.Windows/OutputSpectrum.cs)이 선택한 출력의 공유 모드 루프백 스트림을 엽니다. 작업 스레드에서 [SpectrumAnalyzer](../src/Wvin.Core/SpectrumAnalyzer.cs)가 Hann 창과 FFT로 약 31 Hz부터 16 kHz까지 옥타브당 다섯 구간의 크기를 계산합니다. 좌우 채널의 에너지를 함께 반영하며 저역에서는 여러 막대가 가장 가까운 FFT 구간을 공유할 수 있습니다. UI에는 막대 높이만 전달합니다.
+
+두 창은 한 스트림을 공유합니다. 디스플레이는 46개 구간을 전부 표시하고, 빠른 설정은 각 슬라이더와 가장 가까운 구간들 중 최댓값을 사용합니다. 빠른 설정의 기본값은 막대이며 전체 창의 배경은 피크 음량 파형입니다. 마지막 막대 화면이 사라지거나 출력이 바뀌면 스트림을 닫고 샘플 버퍼를 비웁니다.
 
 [PeakHistory](../src/Wvin.Core/PeakHistory.cs)는 최근 96개의 표시용 값만 메모리에 보관합니다. 낮은 레벨의 변화도 보이도록 크기를 압축하고, 상승은 즉시 반영하며 하강은 부드럽게 처리합니다. 숫자는 별도로 계산한 최근 피크의 dBFS 값입니다. [디스플레이](../src/Wvin.App/WaveArtwork.cs)는 이 이력으로 곡선의 높이를 정합니다. 장치 변경 시 이전 파형을 지웁니다. 숨긴 창과 최소화한 창은 타이머를 멈춥니다.
 

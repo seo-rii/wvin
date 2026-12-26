@@ -5,6 +5,23 @@ namespace Wvin.Tests;
 
 public class SpectrumAnalyzerTests
 {
+    [Fact]
+    public void EachSpectrumColumnBelongsToExactlyOneSlider()
+    {
+        var levels = new float[SpectrumAnalyzer.BandCount];
+        for (int band = 0; band < levels.Length; band++)
+        {
+            levels[band] = 0.8f;
+            for (int slider = 0; slider < Profile.SliderHz.Length; slider++)
+            {
+                Assert.Equal(Profile.SliderHz[slider], SpectrumAnalyzer.Frequency(slider * 5));
+                float expected = (band + 2) / 5 == slider ? 0.8f : 0;
+                Assert.Equal(expected, SpectrumAnalyzer.SliderLevel(levels, slider));
+            }
+            levels[band] = 0;
+        }
+    }
+
     [Theory]
     [InlineData(48000, 125, 10)]
     [InlineData(44100, 1000, 25)]
