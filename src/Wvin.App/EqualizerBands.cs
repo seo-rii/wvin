@@ -14,9 +14,13 @@ internal sealed partial class EqualizerBands : Grid
     private bool loading;
     public event Action<string>? BandHighlighted;
 
-    public EqualizerBands(Session session, bool compact = false)
+    public EqualizerBands(Window owner, Session session, bool compact = false)
     {
         this.session = session;
+        double height = compact ? 112 : 150;
+        var backdrop = Waveform.Backdrop(owner, session, height, compact);
+        SetColumnSpan(backdrop, sliders.Length);
+        Children.Add(backdrop);
         for (int i = 0; i < sliders.Length; i++)
         {
             int index = i;
@@ -25,7 +29,7 @@ internal sealed partial class EqualizerBands : Grid
             var slider = sliders[i] = new Slider
             {
                 Orientation = Orientation.Vertical, Minimum = -12, Maximum = 12, StepFrequency = 0.5,
-                Height = compact ? 112 : 150, HorizontalAlignment = HorizontalAlignment.Center,
+                Height = height, HorizontalAlignment = HorizontalAlignment.Center,
                 TickFrequency = 12, TickPlacement = compact ? TickPlacement.None : TickPlacement.Outside
             };
             AutomationProperties.SetName(slider, $"{label} 헤르츠");

@@ -6,7 +6,7 @@ namespace Wvin.Windows;
 public sealed record AudioDevice(string Id, string Name, bool IsDefault, string? DetectedPreset = null);
 
 /// <summary>Lists active outputs and reports when they, or the default one, change.</summary>
-public sealed class AudioDevices : IDisposable
+public sealed partial class AudioDevices : IDisposable
 {
     private readonly IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
     private readonly Listener listener;

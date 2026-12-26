@@ -30,14 +30,41 @@ internal sealed class Session : IDisposable
     public string? Problem { get; private set; }
     public event Action? Changed;
     public bool ShowWaveform { get; private set; } = true;
+    public bool TraySpectrum { get; private set; } = true;
+    public bool IsShuttingDown { get; private set; }
     public event Action? WaveformChanged;
+    private readonly HashSet<object> spectrumViews = [];
+    private AudioDevices.OutputSpectrum? spectrum;
+    private string? spectrumId;
+    private IReadOnlyList<AudioDevice>? spectrumDevices;
 
     public float? ReadPeak() => Device is null ? null : devices.ReadPeak(Device.Id);
 
-    public void ShowWaveformPreview(bool show)
+    public void ShowWaveformPreview(bool show, bool traySpectrum)
     {
         ShowWaveform = show;
+        TraySpectrum = traySpectrum;
         WaveformChanged?.Invoke();
+    }
+
+    // The tray and the floating display can overlap. Share one stream until the last view closes.
+    public void SetSpectrumVisible(object view, bool visible)
+    {
+        if (visible) spectrumViews.Add(view);
+        else spectrumViews.Remove(view);
+        string? id = spectrumViews.Count > 0 && !IsShuttingDown ? Device?.Id : null;
+        if (id == spectrumId && Devices == spectrumDevices) return;
+        spectrum?.Dispose();
+        spectrumId = id;
+        spectrumDevices = Devices;
+        spectrum = id is null ? null : new AudioDevices.OutputSpectrum(id);
+    }
+
+    public bool ReadSpectrum(Span<float> bands)
+    {
+        if (spectrum is not null) return spectrum.Read(bands);
+        bands.Clear();
+        return false;
     }
 
     public Session()
@@ -265,7 +292,12 @@ internal sealed class Session : IDisposable
 
     public void Dispose()
     {
+        IsShuttingDown = true;
+        spectrum?.Dispose();
+        spectrum = null;
+        spectrumViews.Clear();
         status.Stop();
+        save.Stop();
         Commit();
         devices.Dispose();
     }

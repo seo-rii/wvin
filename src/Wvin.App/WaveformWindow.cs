@@ -23,6 +23,7 @@ internal sealed partial class WaveformWindow : Window
     private readonly TextBlock device = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Button full = Icon("\uE740", "전체 화면 (F11)");
     private readonly Button colors = Icon("\uE790", "색상 바꾸기");
+    private readonly Button mode = new() { MinWidth = 98, Height = 38 };
     private readonly Border toolbar;
     private int palette;
     private bool hovering;
@@ -55,12 +56,12 @@ internal sealed partial class WaveformWindow : Window
         Output();
         var buttons = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 6, Children = { colors, full, close }
+            Orientation = Orientation.Horizontal, Spacing = 6, Children = { mode, colors, full, close }
         };
         toolbar = Card(Row(new StackPanel { Children = { device, level } }, buttons));
         toolbar.Padding = new Thickness(14, 9, 10, 9);
         toolbar.Margin = new Thickness(14);
-        toolbar.MaxWidth = 520;
+        toolbar.MaxWidth = 580;
         toolbar.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(208, 19, 22, 34));
         toolbar.VerticalAlignment = VerticalAlignment.Bottom;
         toolbar.CornerRadius = new CornerRadius(14);
@@ -68,12 +69,25 @@ internal sealed partial class WaveformWindow : Window
         root.Children.Add(toolbar);
         Content = root;
 
+        SetMode(preferences?.GetValue("SpectrumMode") is 1);
+        level.TextWrapping = TextWrapping.NoWrap;
+        level.TextTrimming = TextTrimming.CharacterEllipsis;
+        var restart = Waveform.Connect(this, root, session, artwork.Draw, artwork,
+            text => level.Text = $"{(artwork.SpectrumMode ? "이퀄라이저" : "파형")}  ·  {text}");
+        void ToggleMode()
+        {
+            SetMode(!artwork.SpectrumMode);
+            restart();
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\wvin");
+            key.SetValue("SpectrumMode", artwork.SpectrumMode ? 1 : 0);
+        }
+
         var idle = DispatcherQueue.CreateTimer();
         idle.Interval = TimeSpan.FromSeconds(2.4);
         idle.IsRepeating = false;
         idle.Tick += (_, _) =>
         {
-            if (hovering || buttons.Children.OfType<Button>().Any(b => b.FocusState == FocusState.Keyboard)) return;
+            if (hovering) return;
             toolbar.Opacity = 0;
             toolbar.IsHitTestVisible = false;
         };
@@ -84,6 +98,7 @@ internal sealed partial class WaveformWindow : Window
             toolbar.Opacity = 1;
             idle.Start();
         }
+        mode.Click += (_, _) => { ToggleMode(); Reveal(); };
         toolbar.PointerEntered += (_, _) => hovering = true;
         toolbar.PointerExited += (_, _) => { hovering = false; Reveal(); };
         root.PointerMoved += (_, _) => Reveal();
@@ -99,7 +114,9 @@ internal sealed partial class WaveformWindow : Window
         root.KeyDown += (_, e) =>
         {
             Reveal();
+            if (e.KeyStatus.WasKeyDown && e.Key is VirtualKey.M or VirtualKey.F11 or VirtualKey.Escape) return;
             if (e.Key == VirtualKey.F11 || (e.Key == VirtualKey.Escape && Full)) ToggleFull();
+            else if (e.Key == VirtualKey.M) ToggleMode();
             else if (e.Key == VirtualKey.Escape) Dismiss();
             else return;
             e.Handled = true;
@@ -111,8 +128,21 @@ internal sealed partial class WaveformWindow : Window
             hovering = false;
             Reveal();
         };
-        AppWindow.Closing += (_, e) => { e.Cancel = true; Dismiss(); };
-        Waveform.Connect(this, root, session, preview: false, artwork.Draw, text => level.Text = text);
+        AppWindow.Closing += (_, e) =>
+        {
+            if (session.IsShuttingDown) return;
+            e.Cancel = true;
+            Dismiss();
+        };
+    }
+
+    private void SetMode(bool spectrum)
+    {
+        artwork.SpectrumMode = spectrum;
+        mode.Content = spectrum ? "파형" : "이퀄라이저";
+        Name(mode, spectrum ? "파형으로 전환" : "이퀄라이저로 전환");
+        ToolTipService.SetToolTip(mode, spectrum ? "파형으로 전환 (M)" :
+            "이퀄라이저로 전환 (M) · 선택한 출력의 재생 소리를 저장 없이 분석합니다.");
     }
 
     private static Button Icon(string glyph, string name)
@@ -151,7 +181,7 @@ internal sealed partial class WaveformWindow : Window
         ((FontIcon)full.Content).Glyph = Full ? "\uE73F" : "\uE740";
     }
 
-    private void Dismiss()
+    public void Dismiss()
     {
         if (Full) ToggleFull();
         AppWindow.Hide();

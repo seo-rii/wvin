@@ -17,6 +17,16 @@ internal sealed class WaveArtwork
     private readonly LinearGradientBrush ink = new() { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
     private readonly RadialGradientBrush sky = new() { RadiusX = 0.66, RadiusY = 0.68 };
     private readonly Canvas canvas = new() { Width = Width, Height = Middle * 2 };
+    private readonly SpectrumArtwork spectrum = new();
+    private readonly Viewbox view = new() { Stretch = Stretch.Fill };
+    public bool SpectrumMode
+    {
+        get => view.Child == spectrum.Surface;
+        set => view.Child = value ? spectrum.Surface : canvas;
+    }
+
+    public void ClearSpectrum() => spectrum.Clear();
+    public bool DrawSpectrum(ReadOnlySpan<float> bands, bool motion) => spectrum.Draw(bands, motion);
     private static readonly (string Name, uint Sky, uint[] Ink)[] palettes =
     [
         ("오로라", 0x123350, [0x42F5D1, 0x6DE7FF, 0x99A8FF, 0xD5A0FF, 0xFE92D5]),
@@ -29,7 +39,8 @@ internal sealed class WaveArtwork
     public WaveArtwork()
     {
         Surface.Background = sky;
-        Surface.Children.Add(new Viewbox { Stretch = Stretch.Fill, Child = canvas });
+        view.Child = canvas;
+        Surface.Children.Add(view);
         for (int j = 0; j < Strands; j++)
         {
             var figure = new PathFigure { StartPoint = new Point(0, Middle), IsClosed = false, IsFilled = false };
@@ -53,6 +64,7 @@ internal sealed class WaveArtwork
     public string SetPalette(int index)
     {
         var (name, background, colors) = palettes[index];
+        spectrum.SetPalette(colors);
         static Color Rgb(uint rgb, byte a = 255) =>
             Color.FromArgb(a, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
         sky.GradientStops.Clear();

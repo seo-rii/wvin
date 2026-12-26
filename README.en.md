@@ -17,15 +17,21 @@ Keep separate sound profiles for your laptop speakers and earbuds. Adjust playba
 
 1. Open a successful **main** build in [GitHub Actions](https://github.com/seo-rii/wvin/actions/workflows/build.yml). Check the commit, then download **Artifacts → wvin-win-x64**. Artifacts require sign-in and may expire. You can also [build locally](CONTRIBUTING.md).
 2. Extract the entire ZIP into its own folder. Review the [bundled component terms](THIRD_PARTY_NOTICES.md). Run `wvin.exe` alongside `resources.pri`, the DLLs and `wvin-setup.exe`.
-3. Play audio, select the matching output and look for the waveform. It is **on by default**. Select the expand icon or right-click the tray icon and choose **파형 디스플레이**.
+3. Play audio and select the matching output. By default, the tray shows **10 frequency bars** behind the EQ sliders and the main window shows a soft waveform. Select the expand icon beside the EQ heading or right-click the tray icon and choose **파형 디스플레이**.
 4. For EQ, only if you accept the system change above, choose **이 기기에 설정** once per output. Look for **작동 중** under **앱 → 오디오 엔진** during playback. A moving waveform alone does not confirm processing.
 
 ## Waveform display
 
-The preview shows recent output peaks and a dBFS reading. Display mode draws ribbons driven by those levels. The app never records audio or uses the microphone. The line settles in silence and metering stops when all windows are hidden.
+**Waveform** draws ribbons driven by recent output peaks. **Equalizer** shows 46 bands ordered from bass to treble, with a small peak marker above each bar. Changing views leaves your audio settings alone.
+
+![Equalizer mode showing the 46 frequency bands](docs/images/spectrum.png)
+
+Waveforms read Windows peak levels. While **frequency bars are visible** in the tray panel or the separate display, wvin analyzes the mix of all apps playing on the selected output in memory via [Windows loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording). It never uses the microphone, saves audio to disk or transmits it. Analysis stops when all bar views are closed, minimized or switched to waveform.
 
 | Action | Control |
 | --- | --- |
+| Switch display | Select **이퀄라이저** or **파형** in the toolbar or press **M**. The last mode is remembered. |
+| Change the tray background | In **전체 설정 → 앱 → 빠른 설정 배경**, choose **이퀄라이저** (bars) or **파형** (waveform) independently of the separate display. |
 | Hide controls | Leave the pointer still outside the toolbar. Move it to reveal the controls. |
 | Change palette | Cycle through Aurora, Sunset and Deep Sea. The last selection is saved. |
 | Full screen | Double-click the wave or press **F11**. |
@@ -59,7 +65,7 @@ Uninstall restores backed-up device effects and the previous machine-wide protec
 ## Troubleshooting and data
 
 - Verify the selected device and Windows playback route. WASAPI exclusive mode or ASIO can bypass processing. Check attachment again after driver updates.
-- A reading of `−∞` means near silence. A dash means that peak information is unavailable. Check the Windows animation setting if the preview is static.
+- A reading of `−∞` means near silence. A dash means that peak information is unavailable. The background waveform is hidden in high contrast or with Windows animations off. Exclusive or protected playback may be unavailable to spectrum analysis.
 - Hardware detection and built-in presets work locally. Searching fetches an AutoEq index from `raw.githubusercontent.com` with a 14-day cache. Queries are matched locally. Selecting an online model fetches its curve.
 - Check `%LOCALAPPDATA%\wvin\error.log` for startup problems or `%TEMP%\wvin-setup.log` for setup failures. Remove names, paths and device IDs before posting diagnostics.
 

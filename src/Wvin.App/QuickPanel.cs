@@ -53,7 +53,7 @@ internal sealed partial class QuickPanel : Window
         AppWindow.SetPresenter(presenter);
         RemoveDialogFrame();
 
-        bands = new EqualizerBands(session, compact: true);
+        bands = new EqualizerBands(this, session, compact: true);
         bands.BandHighlighted += text => gain.Text = text;
         Name(enabled, "보정 사용");
         Name(device, "출력 기기");
@@ -79,7 +79,12 @@ internal sealed partial class QuickPanel : Window
             </StackPanel>
             """);
         var equalizer = new TextBlock { Text = "이퀄라이저", FontWeight = FontWeights.SemiBold };
-        var bandHeader = Row(Row(equalizer, gain), reset);
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6,
+            Children = { Waveform.OpenButton(display, compact: true), reset }
+        };
+        var bandHeader = Row(Row(equalizer, gain), actions);
         bandHeader.Margin = new Thickness(5, 0, 2, 0);
         var card = Card(Stack(bandHeader, bands));
         card.Padding = new Thickness(10, 10, 10, 12);
@@ -87,7 +92,7 @@ internal sealed partial class QuickPanel : Window
         balanceRow.Spacing = 3;
         var output = Stack(device, preset);
         output.Spacing = 5;
-        var controls = Stack(Row(heading, enabled), output, Waveform.Preview(this, session, display, compact: true), card, balanceRow);
+        var controls = Stack(Row(heading, enabled), output, card, balanceRow);
         controls.Padding = new Thickness(18, 10, 18, 9);
         controls.Spacing = 12;
         var footer = Card(Row(status, settings));
@@ -134,7 +139,12 @@ internal sealed partial class QuickPanel : Window
                 Dismiss();
             }
         };
-        AppWindow.Closing += (_, e) => { e.Cancel = true; Dismiss(); };
+        AppWindow.Closing += (_, e) =>
+        {
+            if (session.IsShuttingDown) return;
+            e.Cancel = true;
+            Dismiss();
+        };
         Activated += (_, e) =>
         {
             if (e.WindowActivationState != WindowActivationState.Deactivated || !IsOpen)
