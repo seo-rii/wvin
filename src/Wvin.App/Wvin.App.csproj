@@ -12,6 +12,7 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WvinWinAppSdkVersion>2.7.0</WvinWinAppSdkVersion>
     <!-- Controls are built in C#, so the app also compiles on non-Windows hosts. -->
     <EnablePriGenTooling>false</EnablePriGenTooling>
     <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
@@ -19,8 +20,13 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Wvin.Windows/Wvin.Windows.csproj" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="$(WvinWinAppSdkVersion)" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../LICENSE;../../README*.md;../../CONTRIBUTING.md;../../SECURITY.md;../../THIRD_PARTY_NOTICES.md"
+          Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../docs/**/*" Link="docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- mt.exe is unavailable off Windows; use the SDK's own manifest generator directly. -->
   <Target Name="GenerateCrossBuildManifest" BeforeTargets="CreateWinRTRegistration"
@@ -38,5 +44,16 @@
   </Target>
   <Target Name="ProvideResourceIndexOnPublish" AfterTargets="Publish">
     <Copy SourceFiles="$(PublishDir)Microsoft.UI.Xaml.Controls.pri" DestinationFiles="$(PublishDir)resources.pri" />
+    <ItemGroup>
+      <RuntimeLicense Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT;%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
+                      Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeLicense)" DestinationFolder="$(PublishDir)licenses/dotnet" />
+    <Copy SourceFiles="$(PkgMicrosoft_WindowsAppSDK_WinUI)/license.txt;$(PkgMicrosoft_WindowsAppSDK_WinUI)/NOTICE.txt"
+          DestinationFolder="$(PublishDir)licenses/winui" />
+    <Copy SourceFiles="$(NuGetPackageRoot)/microsoft.windowsappsdk.base/$(WvinWinAppSdkVersion)/NOTICE.txt"
+          DestinationFolder="$(PublishDir)licenses/windowsappsdk" />
+    <Copy SourceFiles="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt;$(PkgMicrosoft_Web_WebView2)/NOTICE.txt"
+          DestinationFolder="$(PublishDir)licenses/webview2" />
   </Target>
 </Project>

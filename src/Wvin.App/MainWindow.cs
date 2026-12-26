@@ -40,10 +40,11 @@ internal sealed partial class MainWindow : Window
     private readonly ToggleSwitch limiter = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
     private readonly ToggleSwitch startup = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
     private readonly ToggleSwitch quickPanel = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
+    private readonly ToggleSwitch waveform = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
     private readonly Button detach = new() { Content = "이 기기에서 제거" };
     private readonly TextBlock engine = Note("");
 
-    public MainWindow(Session session)
+    public MainWindow(Session session, Action display)
     {
         this.session = session;
         bands = new EqualizerBands(session);
@@ -52,7 +53,7 @@ internal sealed partial class MainWindow : Window
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         Resize();
-        Content = Build();
+        Content = Build(display);
         Connect();
         session.Changed += () => { if (AppWindow.IsVisible) Render(); };
         // Closing hides the window. Correction continues, and the tray icon brings it back.
@@ -75,7 +76,7 @@ internal sealed partial class MainWindow : Window
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
     }
 
-    private UIElement Build()
+    private UIElement Build(Action display)
     {
         Name(device, "출력 기기");
         Name(enabled, "보정 사용");
@@ -86,13 +87,14 @@ internal sealed partial class MainWindow : Window
         Name(balance, "좌우 밸런스");
         Name(limiter, "리미터");
         Name(startup, "로그인할 때 시작");
+        Name(waveform, "실시간 파형 표시");
         Name(quickPanel, "트레이 아이콘으로 빠른 설정 열기");
         notice.ActionButton = setUp;
 
         var page = new StackPanel { MaxWidth = 820, Spacing = 10, Padding = new Thickness(28, 8, 28, 28) };
         page.Children.Add(Row(device, enabled));
         page.Children.Add(notice);
-        page.Children.Add(Card(graph));
+        page.Children.Add(Card(Stack(graph, Waveform.Preview(this, session, display, compact: false))));
 
         BuildPresets(page);
 
@@ -105,6 +107,7 @@ internal sealed partial class MainWindow : Window
 
         page.Children.Add(Section("앱"));
         page.Children.Add(Card(Stack(
+            Row(Describe("실시간 파형 표시", Note("전체 창과 빠른 설정에서 선택한 기기의 출력 음량을 보여 줍니다.")), waveform),
             Row(Describe("트레이 아이콘으로 빠른 설정 열기", Note("끄면 아이콘을 클릭할 때 전체 창이 열립니다.")), quickPanel),
             Row(Describe("로그인할 때 시작", Note("창 없이 알림 영역에서 시작합니다.")), startup),
             Row(Describe("오디오 엔진", engine), detach))));
@@ -202,6 +205,14 @@ internal sealed partial class MainWindow : Window
             }
         };
         using var preferences = Registry.CurrentUser.OpenSubKey(@"Software\wvin");
+        waveform.IsOn = preferences?.GetValue("Waveform") is not 0;
+        session.ShowWaveformPreview(waveform.IsOn);
+        waveform.Toggled += (_, _) =>
+        {
+            session.ShowWaveformPreview(waveform.IsOn);
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\wvin");
+            key.SetValue("Waveform", waveform.IsOn ? 1 : 0);
+        };
         quickPanel.IsOn = preferences?.GetValue("QuickPanel") is not 0;
         quickPanel.Toggled += (_, _) =>
         {
@@ -291,9 +302,10 @@ internal sealed partial class MainWindow : Window
         {
             XamlRoot = Content.XamlRoot,
             Title = "이 출력 기기에 보정 엔진을 설정할까요?",
-            Content = Note($"{target.Name}\n\n아직 Microsoft 서명이 없는 개인용 빌드입니다. 사용하려면 PC 전체에서 Windows의 보호된 오디오 " +
+            Content = Note($"{target.Name}\n\nMicrosoft 서명이 없는 실험용 빌드입니다. 사용하려면 PC 전체에서 Windows의 보호된 오디오 " +
                 "프로세스 기능을 꺼야 합니다. 저작권 보호 콘텐츠의 재생이 제한될 수 있습니다.\n\n" +
-                "설정하는 동안 소리가 잠시 끊깁니다. wvin-setup uninstall을 실행하면 원래 상태로 돌아갑니다."),
+                "설정하는 동안 소리가 잠시 끊깁니다. 앱을 종료해도 보호 기능은 꺼진 채로 남습니다. " +
+                "복원하려면 관리자 권한으로 wvin-setup.exe uninstall을 실행하세요."),
             PrimaryButtonText = "계속",
             CloseButtonText = "취소",
             DefaultButton = ContentDialogButton.Close

@@ -63,6 +63,7 @@ try {
     $process.Refresh()
     if ($process.HasExited -or !$process.Responding) { throw "wvin failed to start ($($process.ExitCode))" }
     Assert-WvinWindow $process.MainWindowHandle 17 'screen.png'
+    $main = $process.MainWindowHandle
 
     # Exercise the same notification as Explorer's left click. Respect an existing opt-out.
     if ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\wvin', 'QuickPanel', 1) -ne 0) {
@@ -85,6 +86,21 @@ try {
         [void][WvinSmoke]::PostMessageW($tray, 0x8001, 1, 0x0202)
         Start-Sleep -Milliseconds 600
         if ($process.HasExited -or [WvinSmoke]::IsWindowVisible($panel)) { throw 'Tray toggle failed' }
+    }
+
+    if ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\wvin', 'Waveform', 1) -ne 0) {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($main)
+        $condition = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, '파형 디스플레이')
+        $expand = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        if (!$expand) { throw 'Missing waveform display button' }
+        $expand.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 1200
+        $display = [WvinSmoke]::FindWindowW('WinUIDesktopWin32WindowClass', 'wvin 파형 디스플레이')
+        Assert-WvinWindow $display 0 'display.png'
+        [void][WvinSmoke]::PostMessageW($display, 0x0010, 0, 0)
+        Start-Sleep -Milliseconds 500
+        if ($process.HasExited -or [WvinSmoke]::IsWindowVisible($display)) { throw 'Display did not close' }
     }
 }
 finally {

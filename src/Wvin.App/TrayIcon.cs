@@ -7,19 +7,20 @@ namespace Wvin.App;
 internal sealed class TrayIcon : IDisposable
 {
     private const uint Callback = 0x8001;
-    private const int Open = 1, Toggle = 2, Quit = 3, Quick = 4, Login = 5;
+    private const int Open = 1, Toggle = 2, Quit = 3, Quick = 4, Login = 5, Display = 6;
 
-    private readonly Action click, open, quick, toggle, startup, exit;
+    private readonly Action click, open, quick, toggle, startup, exit, display;
     private readonly Func<bool> isEnabled;
     private readonly WindowProcedure procedure; // keeps the native callback alive
     private readonly uint taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
     private readonly nint window, icon;
     private string tip = "wvin";
 
-    public TrayIcon(Action click, Action open, Action quick, Action toggle, Action startup, Func<bool> isEnabled, Action exit)
+    public TrayIcon(Action click, Action open, Action quick, Action display, Action toggle, Action startup, Func<bool> isEnabled, Action exit)
     {
         this.click = click;
         this.quick = quick;
+        this.display = display;
         this.startup = startup;
         (this.open, this.toggle, this.isEnabled, this.exit) = (open, toggle, isEnabled, exit);
         procedure = OnMessage;
@@ -87,6 +88,7 @@ internal sealed class TrayIcon : IDisposable
     {
         nint menu = CreatePopupMenu();
         AppendMenuW(menu, 0, Quick, "빠른 설정");
+        AppendMenuW(menu, 0, Display, "파형 디스플레이");
         AppendMenuW(menu, 0, Open, "전체 창 열기");
         AppendMenuW(menu, isEnabled() ? 8u : 0u, Toggle, "보정 사용");
         AppendMenuW(menu, Startup.IsEnabled ? 8u : 0u, Login, "로그인할 때 시작");
@@ -96,7 +98,7 @@ internal sealed class TrayIcon : IDisposable
         SetForegroundWindow(window); // otherwise the menu does not close on an outside click
         int choice = TrackPopupMenu(menu, 0x0100 | 0x0002, at.X, at.Y, 0, window, 0);
         DestroyMenu(menu);
-        (choice switch { Quick => quick, Open => open, Toggle => toggle, Login => startup, Quit => exit, _ => null })?.Invoke();
+        (choice switch { Quick => quick, Display => display, Open => open, Toggle => toggle, Login => startup, Quit => exit, _ => null })?.Invoke();
     }
 
     // Three rounded bars, drawn at run time so no image asset is needed.
