@@ -65,6 +65,22 @@ try {
     Assert-WvinWindow $process.MainWindowHandle 17 'screen.png'
     $main = $process.MainWindowHandle
 
+    # Both backgrounds default to bars, but an explicit preference belongs to its own view.
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($main)
+    $combos = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'ComboBox'))
+    foreach ($entry in @{ '전체 창 배경' = 'MainSpectrum'; '빠른 설정 배경' = 'TraySpectrum' }.GetEnumerator()) {
+        $picker = $combos | Where-Object { $_.Current.Name -eq $entry.Key } | Select-Object -First 1
+        if (!$picker) { throw "Missing picker $($entry.Key)" }
+        $selection = $picker.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
+        $value = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\wvin', $entry.Value, 1)
+        $expected = if ($value -eq 0) { '파형' } else { '이퀄라이저' }
+        if ($selection.Current.GetSelection()[0].Current.Name -ne $expected) {
+            throw "Unexpected style for $($entry.Key), expected $expected"
+        }
+    }
+
     # Exercise the same notification as Explorer's left click. Respect an existing opt-out.
     if ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\wvin', 'QuickPanel', 1) -ne 0) {
         $tray = [WvinSmoke]::FindWindowW('wvin-tray', 'wvin')

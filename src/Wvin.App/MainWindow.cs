@@ -41,7 +41,9 @@ internal sealed partial class MainWindow : Window
     private readonly ToggleSwitch startup = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
     private readonly ToggleSwitch quickPanel = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
     private readonly ToggleSwitch waveform = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
-    private readonly ComboBox trayStyle = new() { Items = { "이퀄라이저", "파형" }, MinWidth = 132 };
+    private static ComboBox BackgroundPicker() => new() { Items = { "이퀄라이저", "파형" }, MinWidth = 132 };
+    private readonly ComboBox mainStyle = BackgroundPicker();
+    private readonly ComboBox trayStyle = BackgroundPicker();
     private readonly Button detach = new() { Content = "이 기기에서 제거" };
     private readonly TextBlock engine = Note("");
 
@@ -90,6 +92,7 @@ internal sealed partial class MainWindow : Window
         Name(limiter, "리미터");
         Name(startup, "로그인할 때 시작");
         Name(waveform, "실시간 파형 표시");
+        Name(mainStyle, "전체 창 배경");
         Name(trayStyle, "빠른 설정 배경");
         Name(quickPanel, "트레이 아이콘으로 빠른 설정 열기");
         notice.ActionButton = setUp;
@@ -110,8 +113,9 @@ internal sealed partial class MainWindow : Window
 
         page.Children.Add(Section("앱"));
         page.Children.Add(Card(Stack(
-            Row(Describe("실시간 파형 표시", Note("전체 창과 빠른 설정의 슬라이더 뒤에 소리를 시각화합니다.")), waveform),
-            Row(Describe("빠른 설정 배경", Note("이퀄라이저는 재생 소리를 저장 없이 분석해 주파수별로 표시합니다.")), trayStyle),
+            Row(Describe("실시간 파형 표시", Note("이퀄라이저는 재생 소리를 저장 없이 분석해 슬라이더 뒤에 주파수별로 표시합니다.")), waveform),
+            Row(new TextBlock { Text = "전체 창 배경" }, mainStyle),
+            Row(new TextBlock { Text = "빠른 설정 배경" }, trayStyle),
             Row(Describe("트레이 아이콘으로 빠른 설정 열기", Note("끄면 아이콘을 클릭할 때 전체 창이 열립니다.")), quickPanel),
             Row(Describe("로그인할 때 시작", Note("창 없이 알림 영역에서 시작합니다.")), startup),
             Row(Describe("오디오 엔진", engine), detach))));
@@ -210,19 +214,24 @@ internal sealed partial class MainWindow : Window
         };
         using var preferences = Registry.CurrentUser.OpenSubKey(@"Software\wvin");
         waveform.IsOn = preferences?.GetValue("Waveform") is not 0;
-        trayStyle.SelectedIndex = preferences?.GetValue("TraySpectrum") is 0 ? 1 : 0;
         void ApplyPreview()
         {
-            trayStyle.IsEnabled = waveform.IsOn;
-            session.ShowWaveformPreview(waveform.IsOn, trayStyle.SelectedIndex == 0);
+            mainStyle.IsEnabled = trayStyle.IsEnabled = waveform.IsOn;
+            session.ShowWaveformPreview(waveform.IsOn, mainStyle.SelectedIndex == 0, trayStyle.SelectedIndex == 0);
         }
-        ApplyPreview();
-        trayStyle.SelectionChanged += (_, _) =>
+        void BindStyle(ComboBox picker, string preference)
         {
-            ApplyPreview();
-            using var key = Registry.CurrentUser.CreateSubKey(@"Software\wvin");
-            key.SetValue("TraySpectrum", session.TraySpectrum ? 1 : 0);
-        };
+            picker.SelectedIndex = preferences?.GetValue(preference) is 0 ? 1 : 0;
+            picker.SelectionChanged += (_, _) =>
+            {
+                ApplyPreview();
+                using var key = Registry.CurrentUser.CreateSubKey(@"Software\wvin");
+                key.SetValue(preference, picker.SelectedIndex == 0 ? 1 : 0);
+            };
+        }
+        BindStyle(mainStyle, "MainSpectrum");
+        BindStyle(trayStyle, "TraySpectrum");
+        ApplyPreview();
         waveform.Toggled += (_, _) =>
         {
             ApplyPreview();

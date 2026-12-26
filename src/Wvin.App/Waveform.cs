@@ -124,14 +124,14 @@ internal static class Waveform
                 }
             }
             Present();
-        }, trayBars: compact ? DrawBars : null);
+        }, drawBars: DrawBars, compact: compact);
         return image;
     }
 
     /// <summary>Hidden WinUI windows stay loaded. Stop both meters when their view goes away.</summary>
     public static Action Connect(Window owner, FrameworkElement surface, Session session,
         Action<PeakHistory, double, bool> draw, WaveArtwork? display = null, Action<string>? showLevel = null,
-        Action<float[]?>? trayBars = null)
+        Action<float[]?>? drawBars = null, bool compact = false)
     {
         var system = new UISettings();
         var contrast = new AccessibilitySettings();
@@ -146,14 +146,15 @@ internal static class Waveform
         float maximum = 0;
         bool motion = system.AnimationsEnabled;
         bool running = false;
-        bool Visible() => !session.IsShuttingDown && surface.IsLoaded &&
+        bool inView = true;
+        bool Visible() => !session.IsShuttingDown && inView && surface.IsLoaded &&
             (display is not null || (session.ShowWaveform && system.AnimationsEnabled && !contrast.HighContrast)) && window.IsVisible &&
             window.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
 
         void Restart()
         {
             timer.Stop();
-            trayBars?.Invoke(null);
+            drawBars?.Invoke(null);
             peaks.Clear();
             endpoints = session.Devices;
             output = session.Device?.Id;
@@ -163,7 +164,7 @@ internal static class Waveform
             display?.ClearSpectrum();
             if (display?.SpectrumMode != true) draw(peaks, 0, motion);
             running = Visible();
-            spectrum = running && (display?.SpectrumMode ?? (trayBars is not null && session.TraySpectrum));
+            spectrum = running && (display?.SpectrumMode ?? (compact ? session.TraySpectrum : session.MainSpectrum));
             session.SetSpectrumVisible(surface, spectrum);
             if (!running) return;
             timer.Interval = TimeSpan.FromMilliseconds(16);
@@ -196,7 +197,7 @@ internal static class Waveform
             int ms;
             if (spectrum && display is null)
             {
-                trayBars!(valid ? bands : null);
+                drawBars!(valid ? bands : null);
                 ms = valid ? 33 : 1000;
             }
             else if (spectrum)
@@ -225,6 +226,13 @@ internal static class Waveform
         session.Changed += Update;
         if (display is null)
         {
+            // The equalizer can scroll completely out of the settings window.
+            surface.EffectiveViewportChanged += (_, args) =>
+            {
+                var view = args.EffectiveViewport;
+                inView = view.Width > 0 && view.Height > 0 && view.Bottom > 0 && view.Y < surface.Height;
+                Update();
+            };
             session.WaveformChanged += Restart;
             // HighContrastChanged subscription can fail for an unpackaged WinUI desktop app.
             // Recheck settings on theme changes and activation, and before each visible frame.
