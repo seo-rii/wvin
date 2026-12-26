@@ -31,4 +31,12 @@
         FrameworkDlls="@(MicrosoftWindowsAppSDKDllFiles)" AppxFragments="@(MicrosoftWindowsAppSDKAppxFragmentFiles)"
         OutAppManifest="$(ApplicationManifest)" />
   </Target>
+  <!-- WinUI looks up its control themes in resources.pri and exits at startup without it. The app
+       has no resources of its own, so WinUI's index is used as is instead of running makepri.exe. -->
+  <Target Name="ProvideResourceIndexOnBuild" AfterTargets="Build">
+    <Copy SourceFiles="$(OutDir)Microsoft.UI.Xaml.Controls.pri" DestinationFiles="$(OutDir)resources.pri" />
+  </Target>
+  <Target Name="ProvideResourceIndexOnPublish" AfterTargets="Publish">
+    <Copy SourceFiles="$(PublishDir)Microsoft.UI.Xaml.Controls.pri" DestinationFiles="$(PublishDir)resources.pri" />
+  </Target>
 </Project>
