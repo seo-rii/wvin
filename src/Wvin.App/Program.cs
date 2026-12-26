@@ -76,6 +76,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
     private readonly bool background;
     private MainWindow? window;
     private QuickPanel? panel;
+    private WaveformWindow? display;
     private TrayIcon? tray;
 
     public WvinApp(EventWaitHandle show, bool background)
@@ -94,7 +95,13 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
         // Application.Resources is not ready in the constructor of this code-only app.
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         var session = new Session();
-        window = new MainWindow(session);
+        void OpenDisplay()
+        {
+            panel?.Dismiss();
+            display ??= new WaveformWindow(session);
+            display.ShowDisplay();
+        }
+        window = new MainWindow(session, OpenDisplay);
         void OpenWindow()
         {
             panel?.Dismiss();
@@ -102,7 +109,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
         }
         void OpenPanel()
         {
-            panel ??= new QuickPanel(session, OpenWindow);
+            panel ??= new QuickPanel(session, OpenWindow, OpenDisplay);
             panel.ShowAtTray();
         }
         void ClickTray()
@@ -118,6 +125,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
             click: ClickTray,
             open: OpenWindow,
             quick: OpenPanel,
+            display: OpenDisplay,
             startup: window.ToggleStartup,
             toggle: () => session.Update(p => p with { Enabled = !p.Enabled }),
             isEnabled: () => session.Profile.Enabled,

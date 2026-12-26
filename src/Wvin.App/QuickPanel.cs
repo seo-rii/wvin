@@ -40,7 +40,7 @@ internal sealed partial class QuickPanel : Window
     private PointInt32 dismissedAt;
     public bool IsOpen { get; private set; }
 
-    public QuickPanel(Session session, Action openWindow)
+    public QuickPanel(Session session, Action openWindow, Action display)
     {
         this.session = session;
         Title = "wvin 빠른 설정";
@@ -87,7 +87,7 @@ internal sealed partial class QuickPanel : Window
         balanceRow.Spacing = 3;
         var output = Stack(device, preset);
         output.Spacing = 5;
-        var controls = Stack(Row(heading, enabled), output, card, balanceRow);
+        var controls = Stack(Row(heading, enabled), output, Waveform.Preview(this, session, display, compact: true), card, balanceRow);
         controls.Padding = new Thickness(18, 10, 18, 9);
         controls.Spacing = 12;
         var footer = Card(Row(status, settings));

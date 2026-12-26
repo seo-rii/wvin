@@ -12,6 +12,8 @@ public sealed class AudioDevices : IDisposable
     private readonly Listener listener;
     private IAudioEndpointVolume? volume;
     private string? volumeId;
+    private IAudioMeterInformation? meter;
+    private string? meterId;
 
     /// <summary>Raised on a system thread.</summary>
     public event Action? Changed;
@@ -25,6 +27,7 @@ public sealed class AudioDevices : IDisposable
     public IReadOnlyList<AudioDevice> List()
     {
         volume = null; // An audio service restart invalidates the previous interface.
+        meter = null;
         const int render = 0, multimedia = 1, active = 1;
         string? defaultId = null;
         if (enumerator.GetDefaultAudioEndpoint(render, multimedia, out var preferred) >= 0)
@@ -71,7 +74,8 @@ public sealed class AudioDevices : IDisposable
             if (volume is null || volumeId != id)
             {
                 enumerator.GetDevice(id, out var device);
-                device.Activate(typeof(IAudioEndpointVolume).GUID, 23, 0, out volume);
+                device.Activate(typeof(IAudioEndpointVolume).GUID, 23, 0, out var endpoint);
+                volume = (IAudioEndpointVolume)endpoint;
                 volumeId = id;
             }
             volume.GetMasterVolumeLevel(out float db);
@@ -80,6 +84,28 @@ public sealed class AudioDevices : IDisposable
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException)
         {
             volume = null;
+            return null;
+        }
+    }
+
+    /// <summary>Normalized peak across the selected output's channels. Never opens a capture stream.</summary>
+    public float? ReadPeak(string id)
+    {
+        try
+        {
+            if (meter is null || meterId != id)
+            {
+                enumerator.GetDevice(id, out var device);
+                device.Activate(typeof(IAudioMeterInformation).GUID, 23, 0, out var endpoint);
+                meter = (IAudioMeterInformation)endpoint;
+                meterId = id;
+            }
+            meter.GetPeakValue(out float peak);
+            return float.IsFinite(peak) ? Math.Clamp(peak, 0, 1) : null;
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException)
+        {
+            meter = null;
             return null;
         }
     }
@@ -153,10 +179,16 @@ public sealed class AudioDevices : IDisposable
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
-        void Activate(in Guid iid, int context, nint parameters, out IAudioEndpointVolume result);
+        void Activate(in Guid iid, int context, nint parameters, [MarshalAs(UnmanagedType.IUnknown)] out object result);
         void OpenPropertyStore(int access, out IPropertyStore store);
         void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         void GetState(out int state);
+    }
+
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioMeterInformation
+    {
+        void GetPeakValue(out float peak);
     }
 
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

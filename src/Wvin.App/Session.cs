@@ -29,6 +29,16 @@ internal sealed class Session : IDisposable
     private bool TrackVolume => Profile.EqualLoudness && Profile.FollowVolume;
     public string? Problem { get; private set; }
     public event Action? Changed;
+    public bool ShowWaveform { get; private set; } = true;
+    public event Action? WaveformChanged;
+
+    public float? ReadPeak() => Device is null ? null : devices.ReadPeak(Device.Id);
+
+    public void ShowWaveformPreview(bool show)
+    {
+        ShowWaveform = show;
+        WaveformChanged?.Invoke();
+    }
 
     public Session()
     {
