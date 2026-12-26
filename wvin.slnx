@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Wvin.App/Wvin.App.csproj" />
+    <Project Path="src/Wvin.Core/Wvin.Core.csproj" />
+    <Project Path="src/Wvin.Setup/Wvin.Setup.csproj" />
+    <Project Path="src/Wvin.Windows/Wvin.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Wvin.Tests/Wvin.Tests.csproj" />
+  </Folder>
+</Solution>

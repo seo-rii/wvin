@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>wvin</AssemblyName>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <SelfContained>true</SelfContained>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Controls are built in C#, so the app also compiles on non-Windows hosts. -->
+    <EnablePriGenTooling>false</EnablePriGenTooling>
+    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
+    <AppxGeneratePriEnabled>false</AppxGeneratePriEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Wvin.Windows/Wvin.Windows.csproj" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" PrivateAssets="all" />
+  </ItemGroup>
+  <!-- mt.exe is unavailable off Windows; use the SDK's own manifest generator directly. -->
+  <Target Name="GenerateCrossBuildManifest" BeforeTargets="CreateWinRTRegistration"
+          DependsOnTargets="GetNewAppManifestValues;AddMicrosoftWindowsAppSDKPayloadFilesFromComponents"
+          Condition="'$(OS)' != 'Windows_NT' and '$(UserApplicationManifest)' == ''">
+    <MakeDir Directories="$(SelfContainedIntermediateOutputPath)Manifests" />
+    <GenerateAppManifestFromAppxFragments RedirectDlls="false"
+        FrameworkDlls="@(MicrosoftWindowsAppSDKDllFiles)" AppxFragments="@(MicrosoftWindowsAppSDKAppxFragmentFiles)"
+        OutAppManifest="$(ApplicationManifest)" />
+  </Target>
+</Project>
