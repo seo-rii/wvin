@@ -2,14 +2,13 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
 using Windows.Graphics;
 using Wvin.Core;
+using static Wvin.App.Layout;
 
 namespace Wvin.App;
 
@@ -30,23 +29,21 @@ internal sealed partial class MainWindow : Window
     private readonly TextBlock headphone = Note("");
     private readonly Button clear = new() { Content = "지우기" };
     private readonly Slider strength = new() { Minimum = 0, Maximum = 100, StepFrequency = 5 };
-    private readonly Slider[] sliders = [.. Profile.SliderHz.Select(_ => new Slider
-    {
-        Orientation = Orientation.Vertical, Minimum = -12, Maximum = 12, StepFrequency = 0.5, Height = 150,
-        HorizontalAlignment = HorizontalAlignment.Center, TickFrequency = 12, TickPlacement = TickPlacement.Outside
-    })];
+    private readonly EqualizerBands bands;
     private readonly ToggleSwitch autoPreamp = new() { OnContent = "자동", OffContent = "직접", MinWidth = 0 };
     private readonly Slider preamp = new() { Minimum = -24, Maximum = 6, StepFrequency = 0.5 };
     private readonly TextBlock preampValue = Note("");
     private readonly Slider balance = new() { Minimum = -100, Maximum = 100, StepFrequency = 1, TickFrequency = 100, TickPlacement = TickPlacement.Outside };
     private readonly ToggleSwitch limiter = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
     private readonly ToggleSwitch startup = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
+    private readonly ToggleSwitch quickPanel = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
     private readonly Button detach = new() { Content = "이 기기에서 제거" };
     private readonly TextBlock engine = Note("");
 
     public MainWindow(Session session)
     {
         this.session = session;
+        bands = new EqualizerBands(session);
         catalog = new HeadphoneCatalog(http, HeadphoneCatalog.DefaultCache);
         Title = "wvin";
         SystemBackdrop = new MicaBackdrop();
@@ -54,7 +51,7 @@ internal sealed partial class MainWindow : Window
         Resize();
         Content = Build();
         Connect();
-        session.Changed += Render;
+        session.Changed += () => { if (AppWindow.IsVisible) Render(); };
         // Closing hides the window. Correction continues, and the tray icon brings it back.
         AppWindow.Closing += (_, e) =>
         {
@@ -62,6 +59,8 @@ internal sealed partial class MainWindow : Window
             AppWindow.Hide();
         };
     }
+
+    public bool UseQuickPanel => quickPanel.IsOn;
 
     public void ShowFromTray()
     {
@@ -82,6 +81,7 @@ internal sealed partial class MainWindow : Window
         Name(balance, "좌우 밸런스");
         Name(limiter, "리미터");
         Name(startup, "로그인할 때 시작");
+        Name(quickPanel, "트레이 아이콘으로 빠른 설정 열기");
         notice.ActionButton = setUp;
 
         var page = new StackPanel { MaxWidth = 820, Spacing = 10, Padding = new Thickness(28, 8, 28, 28) };
@@ -93,21 +93,8 @@ internal sealed partial class MainWindow : Window
         page.Children.Add(Card(Stack(search, Row(headphone, clear), Labeled("강도", strength))));
 
         page.Children.Add(Section("내 이퀄라이저"));
-        var bands = new Grid();
-        for (int i = 0; i < sliders.Length; i++)
-        {
-            double hz = Profile.SliderHz[i];
-            string label = hz >= 1000 ? $"{hz / 1000:0}k" : $"{hz:0}";
-            Name(sliders[i], $"{label} 헤르츠");
-            bands.ColumnDefinitions.Add(new ColumnDefinition());
-            var text = Note(label);
-            text.HorizontalAlignment = HorizontalAlignment.Center;
-            var column = Stack(sliders[i], text);
-            Grid.SetColumn(column, i);
-            bands.Children.Add(column);
-        }
         var reset = new Button { Content = "모두 0으로", HorizontalAlignment = HorizontalAlignment.Right };
-        reset.Click += (_, _) => session.Update(p => p with { Sliders = new double[Profile.SliderHz.Length] });
+        reset.Click += (_, _) => bands.Reset();
         page.Children.Add(Card(Stack(bands, reset)));
 
         page.Children.Add(Section("출력"));
@@ -118,6 +105,7 @@ internal sealed partial class MainWindow : Window
 
         page.Children.Add(Section("앱"));
         page.Children.Add(Card(Stack(
+            Row(Describe("트레이 아이콘으로 빠른 설정 열기", Note("끄면 아이콘을 클릭할 때 전체 창이 열립니다.")), quickPanel),
             Row(Describe("로그인할 때 시작", Note("창 없이 알림 영역에서 시작합니다.")), startup),
             Row(Describe("오디오 엔진", engine), detach))));
         page.Children.Add(Note("헤드폰 보정 데이터: AutoEq (Jaakko Pasanen, MIT)"));
@@ -153,16 +141,6 @@ internal sealed partial class MainWindow : Window
         On(preamp, (p, v) => p with { PreampDb = v });
         On(balance, (p, v) => p with { Balance = v / 100 });
         On(strength, (p, v) => p with { CorrectionStrength = v / 100 });
-        for (int i = 0; i < sliders.Length; i++)
-        {
-            int index = i;
-            On(sliders[i], (p, v) =>
-            {
-                var next = (double[])p.Sliders.Clone();
-                next[index] = v;
-                return p with { Sliders = next };
-            });
-        }
         device.SelectionChanged += (_, _) =>
         {
             if (!loading && device.SelectedIndex >= 0)
@@ -185,6 +163,13 @@ internal sealed partial class MainWindow : Window
         detach.Click += async (_, _) => await RunSetupAsync("detach");
         startup.IsOn = Startup.IsEnabled;
         startup.Toggled += (_, _) => Startup.IsEnabled = startup.IsOn;
+        using var preferences = Registry.CurrentUser.OpenSubKey(@"Software\wvin");
+        quickPanel.IsOn = preferences?.GetValue("QuickPanel") is not 0;
+        quickPanel.Toggled += (_, _) =>
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\wvin");
+            key.SetValue("QuickPanel", quickPanel.IsOn ? 1 : 0);
+        };
     }
 
     private void Render()
@@ -194,19 +179,12 @@ internal sealed partial class MainWindow : Window
         {
             var p = session.Profile;
             var dsp = p.ToDsp();
-            if (!device.Items.SequenceEqual(session.Devices.Select(d => (object)d.Name)))
-            {
-                device.Items.Clear();
-                foreach (var d in session.Devices)
-                    device.Items.Add(d.Name);
-            }
-            device.SelectedIndex = session.Devices.ToList().FindIndex(d => d.Id == session.Device?.Id);
+            ShowDevices(device, session);
             enabled.IsOn = p.Enabled;
             headphone.Text = p.Headphone ?? "선택한 헤드폰이 없습니다.";
             clear.IsEnabled = strength.IsEnabled = p.Correction.Length > 0;
             strength.Value = p.CorrectionStrength * 100;
-            for (int i = 0; i < sliders.Length; i++)
-                sliders[i].Value = p.Sliders[i];
+            bands.Show(p);
             autoPreamp.IsOn = p.AutoPreamp;
             preamp.IsEnabled = !p.AutoPreamp;
             preamp.Value = dsp.PreampDb;
@@ -216,11 +194,8 @@ internal sealed partial class MainWindow : Window
             graph.Show(dsp);
 
             bool attached = session.IsAttached;
-            var status = session.Engine;
             detach.IsEnabled = attached;
-            engine.Text = !attached ? "이 기기에 설정되지 않았습니다."
-                : status is { Active: true } ? $"작동 중 · {status.SampleRate / 1000:0.#} kHz · {status.Channels}채널"
-                : "소리를 재생하면 연결됩니다.";
+            engine.Text = session.EngineText;
             if (session.Problem is { } problem)
                 Inform("설정을 저장하지 못했습니다", problem, InfoBarSeverity.Error, action: false);
             else if (session.Device is null)
@@ -310,45 +285,6 @@ internal sealed partial class MainWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.PreferredMinimumWidth = Math.Min(width, (int)(520 * scale));
     }
-
-    // Theme brushes come from WinUI, so light, dark and high contrast all follow the system.
-    private static Border Card(UIElement child)
-    {
-        var card = (Border)XamlReader.Load("""
-            <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="16,14" />
-            """);
-        card.Child = child;
-        return card;
-    }
-
-    private static StackPanel Stack(params UIElement[] children)
-    {
-        var panel = new StackPanel { Spacing = 10 };
-        foreach (var child in children)
-            panel.Children.Add(child);
-        return panel;
-    }
-
-    private static Grid Row(FrameworkElement content, FrameworkElement action)
-    {
-        var row = new Grid { ColumnSpacing = 16 };
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        content.VerticalAlignment = action.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(action, 1);
-        row.Children.Add(content);
-        row.Children.Add(action);
-        return row;
-    }
-
-    private static StackPanel Describe(string title, TextBlock detail) => new() { Children = { new TextBlock { Text = title }, detail } };
-    private static StackPanel Labeled(string title, UIElement control) => new() { Children = { new TextBlock { Text = title }, control } };
-    private static TextBlock Section(string title) => new() { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 10, 0, 0) };
-    private static TextBlock Note(string text) => new() { Text = text, Opacity = 0.75, FontSize = 13, TextWrapping = TextWrapping.Wrap };
-    private static void Name(DependencyObject control, string name) => AutomationProperties.SetName(control, name);
 
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);

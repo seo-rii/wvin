@@ -7,17 +7,19 @@ namespace Wvin.App;
 internal sealed class TrayIcon : IDisposable
 {
     private const uint Callback = 0x8001;
-    private const int Open = 1, Toggle = 2, Quit = 3;
+    private const int Open = 1, Toggle = 2, Quit = 3, Quick = 4;
 
-    private readonly Action open, toggle, exit;
+    private readonly Action click, open, quick, toggle, exit;
     private readonly Func<bool> isEnabled;
     private readonly WindowProcedure procedure; // keeps the native callback alive
     private readonly uint taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
     private readonly nint window, icon;
     private string tip = "wvin";
 
-    public TrayIcon(Action open, Action toggle, Func<bool> isEnabled, Action exit)
+    public TrayIcon(Action click, Action open, Action quick, Action toggle, Func<bool> isEnabled, Action exit)
     {
+        this.click = click;
+        this.quick = quick;
         (this.open, this.toggle, this.isEnabled, this.exit) = (open, toggle, isEnabled, exit);
         procedure = OnMessage;
         nint module = GetModuleHandleW(null);
@@ -70,7 +72,7 @@ internal sealed class TrayIcon : IDisposable
     private nint OnMessage(nint hwnd, uint message, nint w, nint l)
     {
         if (message == Callback && (uint)l == 0x0202) // left click
-            open();
+            click();
         else if (message == Callback && (uint)l == 0x0205) // right click
             ShowMenu();
         else if (message == taskbarCreated)
@@ -83,7 +85,8 @@ internal sealed class TrayIcon : IDisposable
     private void ShowMenu()
     {
         nint menu = CreatePopupMenu();
-        AppendMenuW(menu, 0, Open, "열기");
+        AppendMenuW(menu, 0, Quick, "빠른 설정");
+        AppendMenuW(menu, 0, Open, "전체 창 열기");
         AppendMenuW(menu, isEnabled() ? 8u : 0u, Toggle, "보정 사용");
         AppendMenuW(menu, 0x800, 0, null);
         AppendMenuW(menu, 0, Quit, "종료");
@@ -91,7 +94,7 @@ internal sealed class TrayIcon : IDisposable
         SetForegroundWindow(window); // otherwise the menu does not close on an outside click
         int choice = TrackPopupMenu(menu, 0x0100 | 0x0002, at.X, at.Y, 0, window, 0);
         DestroyMenu(menu);
-        (choice switch { Open => open, Toggle => toggle, Quit => exit, _ => null })?.Invoke();
+        (choice switch { Quick => quick, Open => open, Toggle => toggle, Quit => exit, _ => null })?.Invoke();
     }
 
     // Three rounded bars, drawn at run time so no image asset is needed.

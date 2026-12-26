@@ -22,6 +22,8 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(e.ExceptionObject);
         try
         {
+            // The generated unpackaged manifest doesn't declare a DPI awareness mode.
+            SetProcessDpiAwarenessContext(-4); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
             WinRT.ComWrappersSupport.InitializeComWrappers();
             Application.Start(_ =>
             {
@@ -58,6 +60,9 @@ internal static class Program
 
     private static int failed;
 
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDpiAwarenessContext(nint context);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 }
@@ -69,6 +74,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
     private readonly EventWaitHandle show;
     private readonly bool background;
     private MainWindow? window;
+    private QuickPanel? panel;
     private TrayIcon? tray;
 
     public WvinApp(EventWaitHandle show, bool background)
@@ -88,8 +94,29 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         var session = new Session();
         window = new MainWindow(session);
+        void OpenWindow()
+        {
+            panel?.Dismiss();
+            window.ShowFromTray();
+        }
+        void OpenPanel()
+        {
+            panel ??= new QuickPanel(session, OpenWindow);
+            panel.ShowAtTray();
+        }
+        void ClickTray()
+        {
+            if (!window.UseQuickPanel)
+                OpenWindow();
+            else if (panel?.IsOpen == true)
+                panel.Dismiss();
+            else if (panel?.JustDismissedAtTray != true)
+                OpenPanel();
+        }
         tray = new TrayIcon(
-            open: window.ShowFromTray,
+            click: ClickTray,
+            open: OpenWindow,
+            quick: OpenPanel,
             toggle: () => session.Update(p => p with { Enabled = !p.Enabled }),
             isEnabled: () => session.Profile.Enabled,
             exit: () =>
@@ -102,7 +129,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
             ? $"wvin · {(session.Profile.Enabled ? "켜짐" : "꺼짐")}\n{device.Name}" : "wvin");
 
         var ui = DispatcherQueue.GetForCurrentThread();
-        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => ui.TryEnqueue(window.ShowFromTray), null, -1, false);
+        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => ui.TryEnqueue(OpenWindow), null, -1, false);
         session.Refresh();
         if (!background)
             window.ShowFromTray();

@@ -15,6 +15,7 @@ internal sealed class Session : IDisposable
     private readonly IAudioBackend backend = new ApoBackend(ApoBackend.DefaultDirectory);
     private readonly IDeployment deployment = new RegistryDeployment(new WindowsRegistry());
     private readonly DispatcherQueueTimer save;
+    private readonly DispatcherQueueTimer status;
     private bool followDefault = true;
     private bool dirty;
 
@@ -30,13 +31,29 @@ internal sealed class Session : IDisposable
         save.Interval = TimeSpan.FromMilliseconds(40); // smooth while dragging, without flooding the disk
         save.IsRepeating = false;
         save.Tick += (_, _) => Commit();
+        // Playback can start or stop without an endpoint change or a slider edit.
+        status = ui.CreateTimer();
+        status.Interval = TimeSpan.FromSeconds(1);
+        status.Tick += (_, _) =>
+        {
+            string next = ReadEngineText();
+            if (next == EngineText)
+                return;
+            EngineText = next;
+            Changed?.Invoke();
+        };
         devices.Changed += () => ui.TryEnqueue(Refresh);
     }
 
     public bool IsAttached => Device is not null && deployment.IsAttached(Device.Id);
 
-    /// <summary>True once Windows has really loaded the module for this device.</summary>
-    public EngineStatus? Engine => Device is null ? null : backend.GetStatus(Device.Id);
+    public string EngineText { get; private set; } = "";
+
+    private string ReadEngineText() => Device is null ? "출력 기기가 없습니다."
+        : !IsAttached ? "이 기기에 설정되지 않았습니다."
+        : backend.GetStatus(Device.Id) is { Active: true } status
+            ? $"작동 중 · {status.SampleRate / 1000:0.#} kHz · {status.Channels}채널"
+            : "소리를 재생하면 연결됩니다.";
 
     public void Refresh()
     {
@@ -90,6 +107,11 @@ internal sealed class Session : IDisposable
     {
         Device = device;
         Profile = device is null ? new Profile() : store.Load(device.Id);
+        EngineText = ReadEngineText();
+        if (IsAttached)
+            status.Start();
+        else
+            status.Stop();
         Changed?.Invoke();
     }
 
@@ -121,6 +143,7 @@ internal sealed class Session : IDisposable
 
     public void Dispose()
     {
+        status.Stop();
         Commit();
         devices.Dispose();
     }
