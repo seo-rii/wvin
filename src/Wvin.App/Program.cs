@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,14 +19,42 @@ internal static class Program
             show.Set(); // the running copy opens its window
             return;
         }
-        WinRT.ComWrappersSupport.InitializeComWrappers();
-        Application.Start(_ =>
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(e.ExceptionObject);
+        try
         {
-            SynchronizationContext.SetSynchronizationContext(
-                new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-            new WvinApp(show, background: args.Contains("--background"));
-        });
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            Application.Start(_ =>
+            {
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+                new WvinApp(show, background: args.Contains("--background"));
+            });
+        }
+        catch (Exception ex) { Fail(ex); }
     }
+
+    /// <summary>A windowed app has no console, so without this a startup error looks like nothing happened.</summary>
+    internal static void Fail(object error)
+    {
+        if (Interlocked.Exchange(ref failed, 1) != 0)
+            return;
+        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "wvin");
+        string path = Path.Combine(directory, "error.log");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(path, $"{DateTime.Now:s} {error}{Environment.NewLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        string summary = (error as Exception)?.Message ?? error.ToString() ?? "";
+        MessageBoxW(0, $"wvin에서 오류가 발생해 종료합니다.\n\n{summary}\n\n기록: {path}", "wvin", 0x10);
+        Environment.Exit(1);
+    }
+
+    private static int failed;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 }
 
 internal sealed partial class WvinApp : Application, IXamlMetadataProvider
@@ -41,6 +70,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
     {
         this.show = show;
         this.background = background;
+        UnhandledException += (_, e) => Program.Fail(e.Exception);
         Resources.MergedDictionaries.Add(new XamlControlsResources());
     }
 
