@@ -1,45 +1,48 @@
-# 설계
+# wvin 동작 구조
 
+```text
+Windows 출력 장치 ── Wvin.Windows ── Wvin.App (WinUI 3)
+      │                 │                │
+      │ 피크 음량        │ 모델 인식        ├── Wvin.Core ── 사용자 프로필
+      └─────────────────┘                │        └── 공유 설정 파일
+                                         └── wvin-setup.exe (관리자)
+                                                    │
+Windows 오디오 엔진 (audiodg.exe) ── wvinapo.dll ── native/dsp
 ```
-Wvin.App (WinUI 3) ── Wvin.Core (프로필, 곡선)
-   │ IAudioBackend              │ IDeployment
-   ▼                            ▼
-%ProgramData%\wvin\endpoints    wvin-setup.exe (관리자)
-   │ <기기>.wvin / .status       │ COM·기기 등록, 백업, 복구
-   ▼                            ▼
-wvinapo.dll (audiodg.exe) ── native/dsp
-```
 
-## 신호 처리
+## 출력 기기와 프로필
 
-프리앰프 → EQ → 밸런스 → 리미터 순서입니다.
+[AudioDevices](../src/Wvin.Windows/AudioDevices.cs)가 재생 기기와 기본 장치의 변경 알림을 전달합니다. [Session](../src/Wvin.App/Session.cs)은 UI 스레드에서 변경을 처리하고, 전환 직전에 저장을 마칩니다. 기본 출력을 따라가다가 사용자가 다른 기기를 직접 고르면 그 선택을 유지합니다. Windows의 기본 출력이 바뀌거나 선택한 기기가 사라지면 기본 출력 추적을 재개합니다.
 
-- **EQ:** 20 Hz~20 kHz를 로그 간격 127개 점으로 나누고 최소 위상 FIR(48 kHz에서 4096탭)로 바꿉니다. 분할 컨볼루션은 채워지지 않은 블록도 처리하므로 지연을 더하지 않습니다.
-- **리미터:** 1.5 ms를 미리 봅니다. 엔진 전체 지연이 이 값이며, 꺼도 같은 지연을 유지해 전환 잡음을 막습니다.
-- **설정 변경:** 필터는 별도 스레드에서 만들고 오디오 스레드에는 원자적 포인터로 넘깁니다. 20 ms 동안 교차 페이드합니다. 오디오 스레드는 할당, 잠금, 파일 접근을 하지 않습니다.
+[HardwareDetection](../src/Wvin.Windows/HardwareDetection.cs)과 [PresetDetection](../src/Wvin.Core/PresetDetection.cs)이 자동 보정 대상을 판별합니다. 자동 곡선과 저장된 수동 곡선을 분리해 수동 설정을 복구할 수 있습니다. 앱 시작 및 기기 연결 시 이미 설치된 대상의 설정을 준비합니다. 자세한 조건은 [기기별 보정](presets.md)을 참고하세요.
 
-## 설정 파일
+| 위치 | 용도 |
+| --- | --- |
+| `%LOCALAPPDATA%\wvin\profiles` | 사용자별 JSON 프로필 |
+| `%LOCALAPPDATA%\wvin\cache` | 요청 시 내려받은 AutoEq 목록 |
+| `HKCU\Software\wvin` | 트레이 표시 방식, 파형 표시 여부와 팔레트 |
+| `%ProgramData%\wvin\endpoints` | 출력별 공유 설정과 엔진 상태 |
+| `%ProgramFiles%\wvin` | 설치한 오디오 모듈 |
+| `HKLM\SOFTWARE\wvin\Backup` | 설치 전 기기 효과와 보호 설정의 백업 |
 
-형식은 `native/dsp/config.h`가 기준이고 `ConfigBlob.cs`가 같은 형식을 씁니다. `tests/config-v1.bin`을 양쪽 테스트가 함께 읽습니다. 사용자가 쓸 수 있는 파일이므로 모듈은 크기, CRC, 유한값을 확인하고 범위를 제한합니다.
+## 화면과 파형
 
-## 바꿀 수 있는 부분
+전체 창과 빠른 설정은 같은 세션을 사용합니다. 주파수 응답 그래프는 적용할 보정 곡선을 그립니다. [파형](../src/Wvin.App/Waveform.cs)은 선택한 재생 장치의 [Windows 피크 음량](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue)을 읽습니다. 양 채널을 합산하거나 마이크와 루프백 스트림을 열지 않습니다. 이 값은 보정 엔진이 작동하는지, 실제 청취 위치에서 얼마나 큰 소리가 나는지 알려 주지 않습니다.
 
-| 바꿀 것 | 위치 | 그대로 두는 것 |
-| --- | --- | --- |
-| 배포 방식 (서명된 INF 등) | `IDeployment` | 앱, 모듈, DSP |
-| 처리 엔진 | `IAudioBackend` | 앱, 프로필 |
+[PeakHistory](../src/Wvin.Core/PeakHistory.cs)는 최근 96개의 표시용 값만 메모리에 보관합니다. 낮은 레벨의 변화도 보이도록 크기를 압축하고, 상승은 즉시 반영하며 하강은 부드럽게 처리합니다. 숫자는 별도로 계산한 최근 피크의 dBFS 값입니다. [디스플레이](../src/Wvin.App/WaveArtwork.cs)는 이 이력으로 곡선의 높이를 정합니다. 장치 변경 시 이전 파형을 지웁니다. 숨긴 창과 최소화한 창은 타이머를 멈춥니다.
 
-공개 배포 전에는 `--allow-unsigned`를 없애야 합니다. Windows SDK에 있는 `PKEY_FX_EffectPackSchema_Version`, `PKEY_FX_ApplyToBluetooth`, `PKEY_FX_ApplyToUsb`는 드라이버와 별개로 효과를 배포하는 경로일 가능성이 있어 먼저 조사할 대상입니다.
+## 신호 처리와 파일 경계
 
-## 실기 확인 항목
+[IAudioBackend](../src/Wvin.Core/AudioBackend.cs)가 출력별 설정을 원자적으로 교체합니다. [config.h](../native/dsp/config.h)와 [ConfigBlob](../src/Wvin.Core/ConfigBlob.cs)이 같은 형식을 사용합니다. 두 구현의 호환성은 [공통 테스트 파일](../tests/config-v1.bin)로 검사합니다. 일반 사용자도 쓸 수 있는 파일이므로 모듈이 크기, CRC, 유한값과 범위를 확인합니다.
 
-- [ ] USB, 블루투스, 내장 출력에서 `작동 중` 표시와 실제 음색 변화
-- [ ] 제조사 효과가 있는 기기에서 `CompositeFX` 연결이 동작하는지
-- [ ] 슬라이더 조작 중 잡음, 절전 복귀, 기기 전환, 샘플레이트 변경
-- [ ] 공간 음향 및 하드웨어 오프로드와 함께 사용
-- [ ] 라이트·다크·고대비 화면, 배율, 키보드와 내레이터
-- [ ] `uninstall` 뒤 소리와 레지스트리 복구
+1. 프리앰프와 감쇠를 적용합니다. 기기 보정, 수동 EQ와 등청감 보정은 하나의 곡선으로 합칩니다.
+2. 20 Hz~20 kHz의 로그 간격 127개 지점에서 최소 위상 FIR을 구성합니다. 48 kHz에서는 4096탭을 사용합니다. 분할 컨볼루션은 아직 채워지지 않은 블록도 처리합니다.
+3. 좌우 밸런스를 적용한 뒤 리미터가 1.5 ms를 미리 봅니다. 리미터를 꺼도 지연을 유지합니다.
 
-## 다음 단계
+필터 생성은 별도 스레드에서 수행합니다. 오디오 스레드는 원자적으로 전달된 필터로 20 ms 동안 교차 전환합니다. 실시간 경로에 할당, 잠금, 파일 접근을 추가하지 마세요.
 
-등청감 보정, 베이스 컴프레서, 공간 효과 순으로 추가합니다.
+## 설치와 복구
+
+[Wvin.Setup](../src/Wvin.Setup/Program.cs)이 관리자 권한으로 오디오 서비스를 멈추고 모듈을 설치합니다. [RegistryDeployment](../src/Wvin.Core/Deployment.cs)가 원래 값을 백업하고 효과를 연결합니다. 앱은 동의 후 `--allow-unsigned`를 사용하므로 PC 전체에서 보호된 오디오 프로세스가 꺼집니다. 서비스 재시작 중 재생이 끊길 수 있습니다.
+
+`detach`는 선택한 출력의 효과만 복구합니다. `uninstall`은 시스템 보호 설정과 백업된 모든 출력을 복원하고 설치 폴더와 공유 설정을 정리합니다. [전체 제거 절차](../README.md#전체-제거와-복구)를 참고하세요. 서명된 배포 방식을 도입할 때에는 `IDeployment` 구현과 설치 안내를 함께 변경해야 합니다.
