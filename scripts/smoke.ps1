@@ -65,8 +65,14 @@ try {
     Assert-WvinWindow $process.MainWindowHandle 17 'screen.png'
     $main = $process.MainWindowHandle
 
-    # Both backgrounds default to bars, but an explicit preference belongs to its own view.
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($main)
+    $strength = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, '기기 보정 강도'))
+    $range = $strength.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current
+    if ($range.Minimum -ne 0 -or $range.Maximum -ne 200) { throw 'Expected 0–200% device correction' }
+
+    # Both backgrounds default to bars, but an explicit preference belongs to its own view.
     $combos = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'ComboBox'))

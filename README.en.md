@@ -47,6 +47,7 @@ Waveforms read Windows peak levels. While **frequency bars are visible** in the 
 
 - Click the tray icon to open quick settings. Click outside or press Esc to dismiss. Under **앱**, choose whether the icon opens the full window and whether to start in the tray at sign-in.
 - Recognized laptop speakers and Galaxy Buds4 Pro can load a matching preset automatically. Disconnecting the buds returns the selection to the default output. wvin leaves Windows playback routing alone. The 44 laptop presets and Buds profile are listening suggestions based on public reviews. See [models and sources](docs/presets.md).
+- Under **기기 보정**, adjust correction strength from 0% to 200%. The midpoint applies the original preset. At 200%, the preset’s boosts and cuts in dB double. Select **100%로** to reset only the strength.
 - Combine 10-band EQ, automatic preamp, attenuation, balance, limiting and volume-linked loudness compensation. Search [AutoEq](https://github.com/jaakkopasanen/AutoEq) for additional headphone corrections.
 - Under **기기 보정**, use **내보내기** to export sound settings to JSON or share EQ and preamp as TXT. Select **가져오기** to import. See the [format notes](docs/presets.md#파일-호환성).
 

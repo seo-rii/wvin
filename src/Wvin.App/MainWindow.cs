@@ -31,7 +31,11 @@ internal sealed partial class MainWindow : Window
     private readonly AutoSuggestBox search = new() { PlaceholderText = "노트북 또는 헤드폰 검색", QueryIcon = new SymbolIcon(Symbol.Find) };
     private readonly TextBlock headphone = Note("");
     private readonly Button clear = new() { Content = "지우기" };
-    private readonly Slider strength = new() { Minimum = 0, Maximum = 100, StepFrequency = 5 };
+    private readonly Slider strength = new()
+    {
+        Maximum = Profile.MaxCorrectionStrength * 100, StepFrequency = 5,
+        TickFrequency = 100, TickPlacement = TickPlacement.Outside
+    };
     private readonly EqualizerBands bands;
     private readonly ToggleSwitch autoPreamp = new() { OnContent = "자동", OffContent = "직접", MinWidth = 0 };
     private readonly Slider preamp = new() { Minimum = -60, Maximum = 6, StepFrequency = 0.5 };
@@ -256,8 +260,6 @@ internal sealed partial class MainWindow : Window
             ShowDevices(device, session);
             enabled.IsOn = p.Enabled;
             RenderPresets(p);
-            clear.IsEnabled = strength.IsEnabled = p.Correction.Length > 0;
-            strength.Value = p.CorrectionStrength * 100;
             bands.Show(p);
             RenderOutput(p, dsp);
             graph.Show(dsp);
