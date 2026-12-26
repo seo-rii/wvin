@@ -16,7 +16,8 @@ internal static class Program
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\wvin-show");
         if (!first)
         {
-            show.Set(); // the running copy opens its window
+            if (!args.Contains("--background"))
+                show.Set();
             return;
         }
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(e.ExceptionObject);
@@ -117,6 +118,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
             click: ClickTray,
             open: OpenWindow,
             quick: OpenPanel,
+            startup: window.ToggleStartup,
             toggle: () => session.Update(p => p with { Enabled = !p.Enabled }),
             isEnabled: () => session.Profile.Enabled,
             exit: () =>

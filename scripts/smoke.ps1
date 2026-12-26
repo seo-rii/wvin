@@ -56,7 +56,7 @@ try {
     Start-Sleep -Seconds 2
     $process.Refresh()
     if ($process.HasExited -or !$process.Responding) { throw "wvin failed to start ($($process.ExitCode))" }
-    Assert-WvinWindow $process.MainWindowHandle 13 'screen.png'
+    Assert-WvinWindow $process.MainWindowHandle 17 'screen.png'
 
     # Exercise the same notification as Explorer's left click. Respect an existing opt-out.
     if ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\wvin', 'QuickPanel', 1) -ne 0) {

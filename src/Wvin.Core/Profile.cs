@@ -13,22 +13,42 @@ public sealed record Profile
     public double[] Sliders { get; init; } = new double[SliderHz.Length];
     public bool AutoPreamp { get; init; } = true;
     public double PreampDb { get; init; }
+    public double AttenuationDb { get; init; }
+    public bool EqualLoudness { get; init; }
+    public double LoudnessStrength { get; init; } = 0.4;
+    public bool FollowVolume { get; init; }
     /// <summary>-1 is left only, +1 is right only.</summary>
     public double Balance { get; init; }
     public bool Limiter { get; init; } = true;
+    public double CeilingDb { get; init; } = -0.5;
+    public double ReleaseMs { get; init; } = 80;
 
-    public DspSettings ToDsp()
+    // Approximate 40 vs 80 phon difference relative to 1 kHz (ISO 226:2003).
+    // Taper at the high end, and cap the *applied* boost after scaling.
+    private static readonly Curve Loudness = new([
+        new(20, 20.9), new(31.5, 18.5), new(50, 16.1), new(80, 13.3), new(125, 10.5),
+        new(200, 7.5), new(315, 4.7), new(500, 2.2), new(800, 0.4), new(1000, 0),
+        new(1600, -1.2), new(2500, -1.4), new(4000, -1.7), new(6300, -1),
+        new(8000, 0.4), new(10000, 2.5), new(12500, 6.1), new(20000, 0)
+    ]);
+
+    public DspSettings ToDsp(double? volumeDb = null)
     {
         var correction = Correction.Length > 0 ? new Curve(Correction) : Curve.Flat;
+        double amount = EqualLoudness ? LoudnessStrength : 0;
+        if (FollowVolume && volumeDb is double db)
+            amount *= Math.Clamp(-db / 40, 0, 1);
         var bands = new double[DspSettings.BandCount];
         for (int i = 0; i < bands.Length; i++)
         {
             double hz = DspSettings.BandHz(i);
-            bands[i] = correction.At(hz) * CorrectionStrength + SliderGain(hz);
+            double loudness = amount == 0 ? 0 : Math.Min(9, Loudness.At(hz) * amount);
+            bands[i] = Math.Clamp(correction.At(hz) * CorrectionStrength + SliderGain(hz) + loudness, -40, 24);
         }
         // Automatic preamp leaves exactly enough headroom for the loudest boost.
         double preamp = AutoPreamp ? -Math.Max(0, bands.Max()) : PreampDb;
-        return new DspSettings(Enabled, Limiter, preamp, SideDb(Balance), SideDb(-Balance), bands);
+        return new DspSettings(Enabled, Limiter, Math.Max(-60, preamp - AttenuationDb),
+            SideDb(Balance), SideDb(-Balance), bands) { CeilingDb = CeilingDb, ReleaseMs = ReleaseMs };
     }
 
     // Raised-cosine bells one octave apart add up to a smooth line through every slider.

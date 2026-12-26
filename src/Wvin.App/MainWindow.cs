@@ -18,6 +18,7 @@ internal sealed partial class MainWindow : Window
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly HeadphoneCatalog catalog;
     private IReadOnlyList<Headphone>? headphones;
+    private Task<IReadOnlyList<Headphone>>? catalogRequest;
     private bool loading; // controls are being filled from the profile, not by the user
 
     private readonly ComboBox device = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -25,13 +26,13 @@ internal sealed partial class MainWindow : Window
     private readonly InfoBar notice = new() { IsClosable = false };
     private readonly Button setUp = new() { Content = "이 기기에 설정" };
     private readonly ResponseGraph graph = new();
-    private readonly AutoSuggestBox search = new() { PlaceholderText = "헤드폰 이름 검색", QueryIcon = new SymbolIcon(Symbol.Find) };
+    private readonly AutoSuggestBox search = new() { PlaceholderText = "노트북 또는 헤드폰 검색", QueryIcon = new SymbolIcon(Symbol.Find) };
     private readonly TextBlock headphone = Note("");
     private readonly Button clear = new() { Content = "지우기" };
     private readonly Slider strength = new() { Minimum = 0, Maximum = 100, StepFrequency = 5 };
     private readonly EqualizerBands bands;
     private readonly ToggleSwitch autoPreamp = new() { OnContent = "자동", OffContent = "직접", MinWidth = 0 };
-    private readonly Slider preamp = new() { Minimum = -24, Maximum = 6, StepFrequency = 0.5 };
+    private readonly Slider preamp = new() { Minimum = -60, Maximum = 6, StepFrequency = 0.5 };
     private readonly TextBlock preampValue = Note("");
     private readonly Slider balance = new() { Minimum = -100, Maximum = 100, StepFrequency = 1, TickFrequency = 100, TickPlacement = TickPlacement.Outside };
     private readonly ToggleSwitch limiter = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
@@ -62,6 +63,8 @@ internal sealed partial class MainWindow : Window
 
     public bool UseQuickPanel => quickPanel.IsOn;
 
+    public void ToggleStartup() => startup.IsOn = !startup.IsOn;
+
     public void ShowFromTray()
     {
         Render();
@@ -74,8 +77,8 @@ internal sealed partial class MainWindow : Window
     {
         Name(device, "출력 기기");
         Name(enabled, "보정 사용");
-        Name(search, "헤드폰 검색");
-        Name(strength, "헤드폰 보정 강도");
+        Name(search, "노트북 또는 헤드폰 검색");
+        Name(strength, "기기 보정 강도");
         Name(autoPreamp, "자동 프리앰프");
         Name(preamp, "프리앰프");
         Name(balance, "좌우 밸런스");
@@ -89,26 +92,21 @@ internal sealed partial class MainWindow : Window
         page.Children.Add(notice);
         page.Children.Add(Card(graph));
 
-        page.Children.Add(Section("헤드폰 보정"));
-        page.Children.Add(Card(Stack(search, Row(headphone, clear), Labeled("강도", strength))));
+        BuildPresets(page);
 
         page.Children.Add(Section("내 이퀄라이저"));
         var reset = new Button { Content = "모두 0으로", HorizontalAlignment = HorizontalAlignment.Right };
         reset.Click += (_, _) => bands.Reset();
         page.Children.Add(Card(Stack(bands, reset)));
 
-        page.Children.Add(Section("출력"));
-        page.Children.Add(Card(Stack(
-            Row(Describe("프리앰프", preampValue), autoPreamp), preamp,
-            Labeled("좌우 밸런스", balance),
-            Row(Describe("리미터", Note("큰 소리가 찌그러지지 않게 막습니다.")), limiter))));
+        BuildOutput(page);
 
         page.Children.Add(Section("앱"));
         page.Children.Add(Card(Stack(
             Row(Describe("트레이 아이콘으로 빠른 설정 열기", Note("끄면 아이콘을 클릭할 때 전체 창이 열립니다.")), quickPanel),
             Row(Describe("로그인할 때 시작", Note("창 없이 알림 영역에서 시작합니다.")), startup),
             Row(Describe("오디오 엔진", engine), detach))));
-        page.Children.Add(Note("헤드폰 보정 데이터: AutoEq (Jaakko Pasanen, MIT)"));
+        page.Children.Add(Note("내장 프리셋 · wvin     헤드폰 검색 · AutoEq (Jaakko Pasanen, MIT)"));
 
         var bar = new TextBlock { Text = "wvin", FontWeight = FontWeights.SemiBold, Margin = new Thickness(28, 12, 0, 12) };
         SetTitleBar(bar);
@@ -137,16 +135,30 @@ internal sealed partial class MainWindow : Window
         Toggle(enabled, (p, on) => p with { Enabled = on });
         Toggle(limiter, (p, on) => p with { Limiter = on });
         // Leaving automatic mode keeps the current level, so the volume does not jump.
-        Toggle(autoPreamp, (p, on) => p with { AutoPreamp = on, PreampDb = Math.Round(p.ToDsp().PreampDb * 2) / 2 });
+        Toggle(autoPreamp, (p, on) => p with
+        {
+            AutoPreamp = on, PreampDb = on ? p.PreampDb : Math.Round((session.Dsp.PreampDb + p.AttenuationDb) * 2) / 2
+        });
         On(preamp, (p, v) => p with { PreampDb = v });
         On(balance, (p, v) => p with { Balance = v / 100 });
         On(strength, (p, v) => p with { CorrectionStrength = v / 100 });
+        On(attenuation, (p, v) => p with { AttenuationDb = v });
+        On(ceiling, (p, v) => p with { CeilingDb = v });
+        On(release, (p, v) => p with { ReleaseMs = v });
+        Toggle(loudness, (p, on) => p with { EqualLoudness = on });
+        Toggle(followVolume, (p, on) => p with { FollowVolume = on });
+        On(loudnessStrength, (p, v) => p with { LoudnessStrength = v / 100 });
         device.SelectionChanged += (_, _) =>
         {
             if (!loading && device.SelectedIndex >= 0)
                 session.Select(session.Devices[device.SelectedIndex]);
         };
-        clear.Click += (_, _) => session.Update(p => p with { Headphone = null, Correction = [] });
+        clear.Click += (_, _) =>
+        {
+            correctionRequest++;
+            fileStatus.Visibility = Visibility.Collapsed;
+            session.Update(p => p with { Headphone = null, Correction = [] });
+        };
         search.TextChanged += async (_, e) =>
         {
             if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
@@ -154,6 +166,16 @@ internal sealed partial class MainWindow : Window
         };
         search.QuerySubmitted += async (_, e) =>
         {
+            if (e.ChosenSuggestion is string name && (name == DevicePresets.Buds || DevicePresets.LaptopNames.Contains(name)))
+            {
+                ApplyPreset(name);
+                return;
+            }
+            if (e.ChosenSuggestion is null && DevicePresets.Search(e.QueryText).Take(2).ToArray() is [var only])
+            {
+                ApplyPreset(only);
+                return;
+            }
             var chosen = e.ChosenSuggestion as Headphone ??
                 (headphones is null ? null : HeadphoneCatalog.Search(headphones, e.QueryText).FirstOrDefault());
             if (chosen is not null)
@@ -162,7 +184,17 @@ internal sealed partial class MainWindow : Window
         setUp.Click += async (_, _) => await AttachAsync();
         detach.Click += async (_, _) => await RunSetupAsync("detach");
         startup.IsOn = Startup.IsEnabled;
-        startup.Toggled += (_, _) => Startup.IsEnabled = startup.IsOn;
+        startup.Toggled += (_, _) =>
+        {
+            if (startup.IsOn == Startup.IsEnabled)
+                return;
+            try { Startup.IsEnabled = startup.IsOn; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                startup.IsOn = Startup.IsEnabled;
+                Inform("자동 시작을 변경하지 못했습니다", ex.Message, InfoBarSeverity.Error, action: false);
+            }
+        };
         using var preferences = Registry.CurrentUser.OpenSubKey(@"Software\wvin");
         quickPanel.IsOn = preferences?.GetValue("QuickPanel") is not 0;
         quickPanel.Toggled += (_, _) =>
@@ -178,19 +210,14 @@ internal sealed partial class MainWindow : Window
         try
         {
             var p = session.Profile;
-            var dsp = p.ToDsp();
+            var dsp = session.Dsp;
             ShowDevices(device, session);
             enabled.IsOn = p.Enabled;
-            headphone.Text = p.Headphone ?? "선택한 헤드폰이 없습니다.";
+            RenderPresets(p);
             clear.IsEnabled = strength.IsEnabled = p.Correction.Length > 0;
             strength.Value = p.CorrectionStrength * 100;
             bands.Show(p);
-            autoPreamp.IsOn = p.AutoPreamp;
-            preamp.IsEnabled = !p.AutoPreamp;
-            preamp.Value = dsp.PreampDb;
-            preampValue.Text = $"{dsp.PreampDb:0.0} dB";
-            balance.Value = p.Balance * 100;
-            limiter.IsOn = p.Limiter;
+            RenderOutput(p, dsp);
             graph.Show(dsp);
 
             bool attached = session.IsAttached;
@@ -210,32 +237,43 @@ internal sealed partial class MainWindow : Window
 
     private async Task SuggestAsync()
     {
+        string query = search.Text;
+        var local = DevicePresets.Search(query).ToArray();
+        search.ItemsSource = local;
+        if (string.IsNullOrWhiteSpace(query))
+            return;
         try
         {
-            headphones ??= await catalog.ListAsync();
-            search.ItemsSource = HeadphoneCatalog.Search(headphones, search.Text).Take(30).ToList();
+            headphones ??= await (catalogRequest ??= catalog.ListAsync());
+            if (query == search.Text)
+                search.ItemsSource = local.Cast<object>().Concat(HeadphoneCatalog.Search(headphones, query).Take(30)).ToArray();
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            headphone.Text = "헤드폰 목록을 받지 못했습니다. 인터넷 연결을 확인하세요.";
+            catalogRequest = null;
+            if (query == search.Text && local.Length == 0)
+                FileResult("AutoEq 목록을 받지 못했습니다. 내장 프리셋은 오프라인에서도 사용할 수 있습니다.");
         }
     }
 
     private async Task ChooseAsync(Headphone chosen)
     {
+        int request = ++correctionRequest;
         var target = session.Device;
+        fileStatus.Visibility = Visibility.Collapsed;
         headphone.Text = $"{chosen.Name} 불러오는 중…";
         try
         {
             var curve = await catalog.GetAsync(chosen);
-            if (session.Device?.Id != target?.Id)
+            if (session.Device?.Id != target?.Id || request != correctionRequest)
                 return; // the user moved to another device meanwhile
-            session.Update(p => p with { Headphone = chosen.Name, Correction = [.. curve.Points] });
+            session.Update(p => p with { Headphone = chosen.Name, Correction = [.. curve.Points], CorrectionStrength = 1 });
             search.Text = "";
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or FormatException)
         {
-            headphone.Text = $"{chosen.Name} 보정값을 받지 못했습니다.";
+            if (session.Device?.Id == target?.Id && request == correctionRequest)
+                headphone.Text = $"{chosen.Name} 보정값을 받지 못했습니다.";
         }
     }
 

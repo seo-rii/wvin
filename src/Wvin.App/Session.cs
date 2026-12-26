@@ -22,6 +22,9 @@ internal sealed class Session : IDisposable
     public IReadOnlyList<AudioDevice> Devices { get; private set; } = [];
     public AudioDevice? Device { get; private set; }
     public Profile Profile { get; private set; } = new();
+    public double? VolumeDb { get; private set; }
+    public DspSettings Dsp => Profile.ToDsp(VolumeDb);
+    private bool TrackVolume => Profile.EqualLoudness && Profile.FollowVolume;
     public string? Problem { get; private set; }
     public event Action? Changed;
 
@@ -36,8 +39,11 @@ internal sealed class Session : IDisposable
         status.Interval = TimeSpan.FromSeconds(1);
         status.Tick += (_, _) =>
         {
+            bool volumeChanged = ReadVolume();
+            if (volumeChanged && !dirty)
+                Write(saveProfile: false);
             string next = ReadEngineText();
-            if (next == EngineText)
+            if (!volumeChanged && next == EngineText)
                 return;
             EngineText = next;
             Changed?.Invoke();
@@ -74,7 +80,10 @@ internal sealed class Session : IDisposable
     {
         if (Device is null)
             return;
+        bool wasTracking = TrackVolume;
         Profile = change(Profile);
+        if (wasTracking != TrackVolume)
+            MonitorOutput();
         if (!dirty)
             save.Start();
         dirty = true;
@@ -108,11 +117,28 @@ internal sealed class Session : IDisposable
         Device = device;
         Profile = device is null ? new Profile() : store.Load(device.Id);
         EngineText = ReadEngineText();
-        if (IsAttached)
+        MonitorOutput();
+        if (TrackVolume)
+            Write(saveProfile: false);
+        Changed?.Invoke();
+    }
+
+    private bool ReadVolume()
+    {
+        double? next = TrackVolume && Device is not null ? devices.ReadVolumeDb(Device.Id) : null;
+        if (next == VolumeDb)
+            return false;
+        VolumeDb = next;
+        return true;
+    }
+
+    private void MonitorOutput()
+    {
+        ReadVolume();
+        if (IsAttached || TrackVolume)
             status.Start();
         else
             status.Stop();
-        Changed?.Invoke();
     }
 
     private void Commit()
@@ -124,15 +150,16 @@ internal sealed class Session : IDisposable
         Write();
     }
 
-    private void Write()
+    private void Write(bool saveProfile = true)
     {
         if (Device is null)
             return;
         try
         {
-            store.Save(Device.Id, Profile);
+            if (saveProfile)
+                store.Save(Device.Id, Profile);
             if (Directory.Exists(ApoBackend.DefaultDirectory))
-                backend.Apply(Device.Id, Profile.ToDsp());
+                backend.Apply(Device.Id, Dsp);
             Problem = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

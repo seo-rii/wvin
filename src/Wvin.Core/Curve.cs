@@ -45,10 +45,11 @@ public sealed class Curve
             .Select(pair =>
             {
                 string[] parts = pair.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length != 2)
-                    throw new FormatException($"Unexpected GraphicEQ value: {pair}");
-                return new CurvePoint(double.Parse(parts[0], CultureInfo.InvariantCulture),
-                    double.Parse(parts[1], CultureInfo.InvariantCulture));
+                if (parts.Length != 2 ||
+                    !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var hz) ||
+                    !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var db))
+                    throw new FormatException("GraphicEQ의 주파수와 게인을 확인하세요. 소수점에는 마침표를 사용하세요.");
+                return new CurvePoint(hz, db);
             }));
     }
 }

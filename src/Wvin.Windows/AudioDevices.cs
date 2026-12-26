@@ -9,6 +9,8 @@ public sealed class AudioDevices : IDisposable
 {
     private readonly IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
     private readonly Listener listener;
+    private IAudioEndpointVolume? volume;
+    private string? volumeId;
 
     /// <summary>Raised on a system thread.</summary>
     public event Action? Changed;
@@ -21,6 +23,7 @@ public sealed class AudioDevices : IDisposable
 
     public IReadOnlyList<AudioDevice> List()
     {
+        volume = null; // An audio service restart invalidates the previous interface.
         const int render = 0, multimedia = 1, active = 1;
         string? defaultId = null;
         if (enumerator.GetDefaultAudioEndpoint(render, multimedia, out var preferred) >= 0)
@@ -35,6 +38,27 @@ public sealed class AudioDevices : IDisposable
             list.Add(new AudioDevice(id, Name(device) ?? id, id == defaultId));
         }
         return [.. list.OrderByDescending(d => d.IsDefault).ThenBy(d => d.Name)];
+    }
+
+    /// <summary>Endpoint gain relative to full volume, not a sound pressure measurement.</summary>
+    public double? ReadVolumeDb(string id)
+    {
+        try
+        {
+            if (volume is null || volumeId != id)
+            {
+                enumerator.GetDevice(id, out var device);
+                device.Activate(typeof(IAudioEndpointVolume).GUID, 23, 0, out volume);
+                volumeId = id;
+            }
+            volume.GetMasterVolumeLevel(out float db);
+            return float.IsFinite(db) ? db : null;
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException)
+        {
+            volume = null;
+            return null;
+        }
     }
 
     private static string? Name(IMMDevice device)
@@ -97,10 +121,21 @@ public sealed class AudioDevices : IDisposable
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
-        void Activate(in Guid iid, int context, nint parameters, out nint result);
+        void Activate(in Guid iid, int context, nint parameters, out IAudioEndpointVolume result);
         void OpenPropertyStore(int access, out IPropertyStore store);
         void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         void GetState(out int state);
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioEndpointVolume
+    {
+        void RegisterControlChangeNotify(nint callback);
+        void UnregisterControlChangeNotify(nint callback);
+        void GetChannelCount(out uint channels);
+        void SetMasterVolumeLevel(float level, nint context);
+        void SetMasterVolumeLevelScalar(float level, nint context);
+        void GetMasterVolumeLevel(out float db);
     }
 
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
