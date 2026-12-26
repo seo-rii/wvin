@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
 using Windows.Graphics;
 using Wvin.Core;
+using Wvin.Windows;
 using static Wvin.App.Layout;
 
 namespace Wvin.App;
@@ -20,6 +21,7 @@ internal sealed partial class MainWindow : Window
     private IReadOnlyList<Headphone>? headphones;
     private Task<IReadOnlyList<Headphone>>? catalogRequest;
     private bool loading; // controls are being filled from the profile, not by the user
+    private bool setupBusy;
 
     private readonly ComboBox device = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ToggleSwitch enabled = new() { OnContent = "켬", OffContent = "끔", MinWidth = 0 };
@@ -186,7 +188,7 @@ internal sealed partial class MainWindow : Window
                 await ChooseAsync(chosen);
         };
         setUp.Click += async (_, _) => await AttachAsync();
-        detach.Click += async (_, _) => await RunSetupAsync("detach");
+        detach.Click += async (_, _) => await RunSetupAsync(session.Device, "detach");
         startup.IsOn = Startup.IsEnabled;
         startup.Toggled += (_, _) =>
         {
@@ -225,7 +227,7 @@ internal sealed partial class MainWindow : Window
             graph.Show(dsp);
 
             bool attached = session.IsAttached;
-            detach.IsEnabled = attached;
+            detach.IsEnabled = attached && !setupBusy;
             engine.Text = session.EngineText;
             if (session.Problem is { } problem)
                 Inform("설정을 저장하지 못했습니다", problem, InfoBarSeverity.Error, action: false);
@@ -283,11 +285,13 @@ internal sealed partial class MainWindow : Window
 
     private async Task AttachAsync()
     {
+        if (session.Device is not { } target || setupBusy)
+            return;
         var dialog = new ContentDialog
         {
             XamlRoot = Content.XamlRoot,
-            Title = "이 PC에서 보정 엔진을 사용할까요?",
-            Content = Note("아직 Microsoft 서명이 없는 개인용 빌드입니다. 사용하려면 PC 전체에서 Windows의 보호된 오디오 " +
+            Title = "이 출력 기기에 보정 엔진을 설정할까요?",
+            Content = Note($"{target.Name}\n\n아직 Microsoft 서명이 없는 개인용 빌드입니다. 사용하려면 PC 전체에서 Windows의 보호된 오디오 " +
                 "프로세스 기능을 꺼야 합니다. 저작권 보호 콘텐츠의 재생이 제한될 수 있습니다.\n\n" +
                 "설정하는 동안 소리가 잠시 끊깁니다. wvin-setup uninstall을 실행하면 원래 상태로 돌아갑니다."),
             PrimaryButtonText = "계속",
@@ -295,20 +299,32 @@ internal sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Close
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            await RunSetupAsync("attach", "--allow-unsigned");
+            await RunSetupAsync(target, "attach", "--allow-unsigned");
     }
 
-    private async Task RunSetupAsync(string verb, params string[] options)
+    private async Task RunSetupAsync(AudioDevice? target, string verb, params string[] options)
     {
-        if (session.Device is not { } target)
+        if (target is null || setupBusy)
             return;
+        if (target.Id != session.Device?.Id)
+        {
+            Inform("출력 기기가 바뀌었습니다", "설정을 취소했습니다. 대상 기기를 확인한 뒤 다시 시도하세요.",
+                InfoBarSeverity.Warning, action: session.Device is not null && !session.IsAttached);
+            return;
+        }
+        setupBusy = true;
         setUp.IsEnabled = detach.IsEnabled = false;
-        bool done = await session.SetUpAsync([verb, target.Id, .. options]);
-        setUp.IsEnabled = true;
-        Render();
+        bool done;
+        try { done = await session.SetUpAsync(target, verb, options); }
+        finally
+        {
+            setupBusy = false;
+            setUp.IsEnabled = true;
+            Render();
+        }
         if (!done)
-            Inform("설정을 마치지 못했습니다", "관리자 권한을 허용했는지 확인하세요. 기록: %TEMP%\\wvin-setup.log",
-                InfoBarSeverity.Error, action: verb == "attach");
+            Inform("설정을 마치지 못했습니다", $"{target.Name}\n관리자 권한을 허용했는지 확인하세요. 기록: %TEMP%\\wvin-setup.log",
+                InfoBarSeverity.Error, action: verb == "attach" && session.Device?.Id == target.Id);
     }
 
     private void Inform(string title, string message, InfoBarSeverity severity, bool action)

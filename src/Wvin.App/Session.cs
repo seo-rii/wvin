@@ -100,12 +100,12 @@ internal sealed class Session : IDisposable
             Prepare(d);
     }
 
-    private void Prepare(AudioDevice device)
+    private void Prepare(AudioDevice device, bool includeManual = false)
     {
         try
         {
             var saved = store.Load(device.Id);
-            if (saved.Automatic?.Enabled != false)
+            if (includeManual || saved.Automatic?.Enabled != false)
                 Apply(device, saved.Resolve(device.DetectedPreset));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -150,8 +150,10 @@ internal sealed class Session : IDisposable
         change(p) with { Automatic = new(false, p.Automatic?.Strength ?? 1) });
 
     /// <summary>Runs the elevated helper. False when the user declined or it failed.</summary>
-    public async Task<bool> SetUpAsync(params string[] arguments)
+    public async Task<bool> SetUpAsync(AudioDevice target, string verb, params string[] options)
     {
+        if (target.Id != Device?.Id)
+            return false;
         try
         {
             var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "wvin-setup.exe"))
@@ -160,12 +162,17 @@ internal sealed class Session : IDisposable
                 Verb = "runas",
                 WindowStyle = ProcessWindowStyle.Hidden
             };
-            foreach (string argument in arguments)
+            start.ArgumentList.Add(verb);
+            start.ArgumentList.Add(target.Id);
+            foreach (string argument in options)
                 start.ArgumentList.Add(argument);
             using var process = Process.Start(start)!;
             await process.WaitForExitAsync();
             Refresh();
-            Write();
+            // The audio service restart can select a different endpoint. Initialize
+            // only the confirmed target, without saving over anyone's manual profile.
+            if (process.ExitCode == 0 && verb == "attach")
+                Prepare(Devices.FirstOrDefault(d => d.Id == target.Id) ?? target, includeManual: true);
             return process.ExitCode == 0;
         }
         catch (Win32Exception) { return false; }

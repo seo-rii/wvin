@@ -104,11 +104,11 @@ internal sealed partial class MainWindow
         picking = true;
         import.IsEnabled = export.IsEnabled = false;
         nint owner = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var snapshot = session.Profile;
         try
         {
             if (save)
             {
-                var snapshot = session.Profile;
                 var dsp = session.Dsp;
                 var picker = new FileSavePicker { SuggestedFileName = "wvin-profile" };
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, owner);
@@ -134,10 +134,18 @@ internal sealed partial class MainWindow
             if ((await source.GetBasicPropertiesAsync()).Size > ProfileExchange.MaxBytes)
                 throw new FormatException("1 MB 이하의 파일만 불러올 수 있습니다.");
             string data = await FileIO.ReadTextAsync(source);
-            var current = session.Profile;
-            var profile = ProfileExchange.Import(source.Name, data, current);
+            bool TargetUnchanged()
+            {
+                if (target.Id == session.Device?.Id && ReferenceEquals(snapshot, session.Profile))
+                    return true;
+                FileResult("기기나 설정이 바뀌어 적용하지 않았습니다. 파일을 다시 선택하세요.");
+                return false;
+            }
+            if (!TargetUnchanged())
+                return;
+            var profile = ProfileExchange.Import(source.Name, data, snapshot);
             string scope = source.FileType.Equals(".txt", StringComparison.OrdinalIgnoreCase)
-                    ? "EQ와 프리앰프를 바꾸고 감쇠기를 0 dB로 설정한 뒤 등청감 보정을 끕니다. 밸런스와 리미터는 유지합니다."
+                ? "EQ와 프리앰프를 바꾸고 감쇠기를 0 dB로 설정한 뒤 등청감 보정을 끕니다. 밸런스와 리미터는 유지합니다."
                 : "이 출력 기기의 음향 설정 전체를 바꿉니다.";
             var dialog = new ContentDialog
             {
@@ -147,11 +155,8 @@ internal sealed partial class MainWindow
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary)
                 return;
-            if (target.Id != session.Device?.Id || !ReferenceEquals(current, session.Profile))
-            {
-                FileResult("기기나 설정이 바뀌어 적용하지 않았습니다. 파일을 다시 선택하세요.");
+            if (!TargetUnchanged())
                 return;
-            }
             correctionRequest++;
             search.Text = "";
             session.SetManual(_ => profile);

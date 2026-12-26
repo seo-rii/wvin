@@ -7,6 +7,12 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class WvinSmoke {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")]
+    public static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindowW(string className, string title);
     [DllImport("user32.dll")]
@@ -49,7 +55,7 @@ function Assert-WvinWindow([IntPtr]$Handle, [int]$SliderCount, [string]$File) {
 $started = Get-Date
 $process = Start-Process $App -PassThru
 try {
-    for ($i = 0; $i -lt 40 -and !$process.HasExited -and !$process.MainWindowHandle; $i++) {
+    for ($i = 0; $i -lt 40 -and !$process.HasExited -and $process.MainWindowHandle -eq [IntPtr]::Zero; $i++) {
         Start-Sleep -Milliseconds 500
         $process.Refresh()
     }
@@ -68,6 +74,14 @@ try {
         Start-Sleep -Milliseconds 1500
         $panel = [WvinSmoke]::FindWindowW('WinUIDesktopWin32WindowClass', 'wvin 빠른 설정')
         Assert-WvinWindow $panel 11 'panel.png'
+        $window = [WvinSmoke+Rect]::new()
+        $client = [WvinSmoke+Rect]::new()
+        if (![WvinSmoke]::GetWindowRect($panel, [ref]$window) -or
+            ![WvinSmoke]::GetClientRect($panel, [ref]$client) -or
+            $window.Right - $window.Left -ne $client.Right -or
+            $window.Bottom - $window.Top -ne $client.Bottom) {
+            throw 'Quick panel should have no non-client frame'
+        }
         [void][WvinSmoke]::PostMessageW($tray, 0x8001, 1, 0x0202)
         Start-Sleep -Milliseconds 600
         if ($process.HasExited -or [WvinSmoke]::IsWindowVisible($panel)) { throw 'Tray toggle failed' }
