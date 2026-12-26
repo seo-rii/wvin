@@ -30,6 +30,7 @@ internal sealed class Session : IDisposable
     public string? Problem { get; private set; }
     public event Action? Changed;
     public bool ShowWaveform { get; private set; } = true;
+    public bool IsShuttingDown { get; private set; }
     public event Action? WaveformChanged;
 
     public float? ReadPeak() => Device is null ? null : devices.ReadPeak(Device.Id);
@@ -265,7 +266,9 @@ internal sealed class Session : IDisposable
 
     public void Dispose()
     {
+        IsShuttingDown = true;
         status.Stop();
+        save.Stop();
         Commit();
         devices.Dispose();
     }

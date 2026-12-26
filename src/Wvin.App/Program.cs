@@ -121,6 +121,7 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
             else if (panel?.JustDismissedAtTray != true)
                 OpenPanel();
         }
+        var ui = DispatcherQueue.GetForCurrentThread();
         tray = new TrayIcon(
             click: ClickTray,
             open: OpenWindow,
@@ -129,17 +130,21 @@ internal sealed partial class WvinApp : Application, IXamlMetadataProvider
             startup: window.ToggleStartup,
             toggle: () => session.Update(p => p with { Enabled = !p.Enabled }),
             isEnabled: () => session.Profile.Enabled,
-            exit: () =>
+            // Finish the native tray menu callback before destroying any of its windows.
+            exit: () => ui.TryEnqueue(() =>
             {
                 tray?.Dispose();
+                display?.Dismiss();
                 session.Dispose();
+                display?.Close();
+                panel?.Close();
+                window.Close();
                 Exit();
-            });
+            }));
         session.Changed += () => tray.SetTip(session.Device is { } device
             ? $"wvin · {(session.Profile.Enabled ? "켜짐" : "꺼짐")}\n{device.Name}" +
               (session.Automatic ? $"\n자동 · {session.Profile.Headphone}" : "") : "wvin");
 
-        var ui = DispatcherQueue.GetForCurrentThread();
         ThreadPool.RegisterWaitForSingleObject(show, (_, _) => ui.TryEnqueue(OpenWindow), null, -1, false);
         session.Start();
         if (!background)

@@ -1,5 +1,5 @@
 # Smoke-test the published app without installing an audio effect or changing a profile.
-param([string]$App, [string]$Out)
+param([string]$App, [string]$Out, [switch]$TestSpectrum)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
@@ -88,20 +88,29 @@ try {
         if ($process.HasExited -or [WvinSmoke]::IsWindowVisible($panel)) { throw 'Tray toggle failed' }
     }
 
-    if ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\wvin', 'Waveform', 1) -ne 0) {
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($main)
+    function Invoke-WvinButton([IntPtr]$Handle, [string]$Name) {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
         $condition = [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::NameProperty, '파형 디스플레이')
-        $expand = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if (!$expand) { throw 'Missing waveform display button' }
-        $expand.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        Start-Sleep -Milliseconds 1200
-        $display = [WvinSmoke]::FindWindowW('WinUIDesktopWin32WindowClass', 'wvin 파형 디스플레이')
-        Assert-WvinWindow $display 0 'display.png'
-        [void][WvinSmoke]::PostMessageW($display, 0x0010, 0, 0)
-        Start-Sleep -Milliseconds 500
-        if ($process.HasExited -or [WvinSmoke]::IsWindowVisible($display)) { throw 'Display did not close' }
+            [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+        $button = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        if (!$button) { throw "Missing button $Name" }
+        $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 1000
     }
+
+    Invoke-WvinButton $main '파형 디스플레이'
+    $display = [WvinSmoke]::FindWindowW('WinUIDesktopWin32WindowClass', 'wvin 파형 디스플레이')
+    Assert-WvinWindow $display 0 'display.png'
+    if ($TestSpectrum -or $env:GITHUB_ACTIONS -eq 'true') {
+        $switch = @('이퀄라이저로 전환', '파형으로 전환')
+        $mode = [int]([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\wvin', 'SpectrumMode', 0) -eq 1)
+        Invoke-WvinButton $display $switch[$mode]
+        try { Assert-WvinWindow $display 0 'alternate-display.png' }
+        finally { Invoke-WvinButton $display $switch[1 - $mode] }
+    }
+    [void][WvinSmoke]::PostMessageW($display, 0x0010, 0, 0)
+    Start-Sleep -Milliseconds 500
+    if ($process.HasExited -or [WvinSmoke]::IsWindowVisible($display)) { throw 'Display did not close' }
 }
 finally {
     if (!$process.HasExited) { Stop-Process -InputObject $process }

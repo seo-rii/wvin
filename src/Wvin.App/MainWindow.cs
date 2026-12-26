@@ -47,7 +47,7 @@ internal sealed partial class MainWindow : Window
     public MainWindow(Session session, Action display)
     {
         this.session = session;
-        bands = new EqualizerBands(session);
+        bands = new EqualizerBands(this, session);
         catalog = new HeadphoneCatalog(http, HeadphoneCatalog.DefaultCache);
         Title = "wvin";
         SystemBackdrop = new MicaBackdrop();
@@ -59,6 +59,7 @@ internal sealed partial class MainWindow : Window
         // Closing hides the window. Correction continues, and the tray icon brings it back.
         AppWindow.Closing += (_, e) =>
         {
+            if (session.IsShuttingDown) return;
             e.Cancel = true;
             AppWindow.Hide();
         };
@@ -94,11 +95,11 @@ internal sealed partial class MainWindow : Window
         var page = new StackPanel { MaxWidth = 820, Spacing = 10, Padding = new Thickness(28, 8, 28, 28) };
         page.Children.Add(Row(device, enabled));
         page.Children.Add(notice);
-        page.Children.Add(Card(Stack(graph, Waveform.Preview(this, session, display, compact: false))));
+        page.Children.Add(Card(graph));
 
         BuildPresets(page);
 
-        page.Children.Add(Section("내 이퀄라이저"));
+        page.Children.Add(Row(Section("내 이퀄라이저"), Waveform.OpenButton(display, compact: false)));
         var reset = new Button { Content = "모두 0으로", HorizontalAlignment = HorizontalAlignment.Right };
         reset.Click += (_, _) => bands.Reset();
         page.Children.Add(Card(Stack(bands, reset)));
@@ -107,7 +108,7 @@ internal sealed partial class MainWindow : Window
 
         page.Children.Add(Section("앱"));
         page.Children.Add(Card(Stack(
-            Row(Describe("실시간 파형 표시", Note("전체 창과 빠른 설정에서 선택한 기기의 출력 음량을 보여 줍니다.")), waveform),
+            Row(Describe("실시간 파형 표시", Note("이퀄라이저 슬라이더 뒤에 출력 파형을 은은하게 표시합니다.")), waveform),
             Row(Describe("트레이 아이콘으로 빠른 설정 열기", Note("끄면 아이콘을 클릭할 때 전체 창이 열립니다.")), quickPanel),
             Row(Describe("로그인할 때 시작", Note("창 없이 알림 영역에서 시작합니다.")), startup),
             Row(Describe("오디오 엔진", engine), detach))));

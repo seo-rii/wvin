@@ -9,7 +9,7 @@ Include the affected commit, Windows version, component, impact and minimal repr
 ## Scope and trust
 
 - Target the current `main` branch. Build artifacts are experimental snapshots. Check the source revision and keep untrusted DLLs and executables out of the extracted directory.
-- The visualizer reads output level metadata. It works without administrator access or an installed audio effect.
+- The background waveform and ribbon display use endpoint peak metadata. The optional equalizer display uses WASAPI loopback to analyze all playback on the selected output in memory while visible. Neither view requires administrator access, an installed effect or microphone input. No audio is saved to disk or sent over the network.
 - The optional setup helper runs elevated. The app requests `--allow-unsigned` after confirmation. It changes `DisableProtectedAudioDG` for the whole PC and restarts Windows Audio. This weakens protection for audio processing and may interrupt protected media. Avoid this setup on machines that require protected audio.
 - The installed effect loads in the Windows audio engine. Its live configuration is shared by users on this PC. Treat these files and imported profiles as untrusted input. Per-user profiles are separate from shared engine settings.
 - Disabling correction, quitting the UI or detaching an output does not restore the machine setting. Keep the setup helper available for [full removal](README.en.md#remove-the-effect). Do not store personal files under the installed engine or shared configuration directories. Uninstall removes both directories.
