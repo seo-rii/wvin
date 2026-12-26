@@ -1,0 +1,37 @@
+name: build
+on: [push]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Native build and tests
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Core tests
+        run: dotnet test tests/Wvin.Tests/Wvin.Tests.csproj -c Release
+      - name: Publish
+        run: |
+          dotnet publish src/Wvin.Setup/Wvin.Setup.csproj -c Release -o artifacts/wvin -p:DebugType=none
+          dotnet publish src/Wvin.App/Wvin.App.csproj -c Release -o artifacts/wvin -p:DebugType=none
+          Copy-Item build/Release/wvinapo.dll artifacts/wvin
+      - name: Open the window
+        run: ./scripts/smoke.ps1 -App artifacts/wvin/wvin.exe -Out artifacts/smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: artifacts/smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wvin-win-x64
+          path: artifacts/wvin
