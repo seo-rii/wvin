@@ -8,6 +8,9 @@ public sealed record PresetPreference(bool Enabled, double Strength);
 /// <summary>Everything the user sets for one output device.</summary>
 public sealed record Profile
 {
+    /// <summary>Multiplier for the device curve in dB. One is the original preset.</summary>
+    public const double MaxCorrectionStrength = 2;
+
     /// <summary>Centres of the user's own EQ sliders, one per octave.</summary>
     public static readonly double[] SliderHz = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 

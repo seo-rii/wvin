@@ -33,6 +33,56 @@ public sealed class ProfileTests
     }
 
     [Fact]
+    public void DoubleStrengthScalesOnlyThePresetAndPreservesHeadroom()
+    {
+        var p = Sample;
+        var original = p.ToDsp(-20);
+        var doubled = (p with { CorrectionStrength = 2 }).ToDsp(-20);
+        var curve = new Curve(p.Correction);
+        for (int i = 0; i < DspSettings.BandCount; i++)
+            Assert.Equal(original.BandsDb[i] + curve.At(DspSettings.BandHz(i)), doubled.BandsDb[i], 8);
+        Assert.Equal(-p.AttenuationDb, doubled.PreampDb + doubled.BandsDb.Max(), 8);
+        Assert.Equal(original.LeftDb, doubled.LeftDb);
+        Assert.Equal(original.RightDb, doubled.RightDb);
+        Assert.Equal(1, DevicePresets.Apply(p with { CorrectionStrength = 2 }, DevicePresets.Book).CorrectionStrength);
+    }
+
+    [Fact]
+    public void StrongCorrectionsStillRespectTheEngineLimits()
+    {
+        var p = new Profile { Correction = [new(20, -30), new(20000, 20)], CorrectionStrength = 2 };
+        var dsp = p.ToDsp();
+        Assert.Equal(-40, dsp.BandsDb[0]);
+        Assert.Equal(24, dsp.BandsDb[^1]);
+        Assert.Equal(-24, dsp.PreampDb);
+    }
+
+    [Fact]
+    public void ExtendedStrengthSurvivesDeviceSwitchAndExport()
+    {
+        var manual = DevicePresets.Apply(Sample, DevicePresets.Book) with
+        {
+            CorrectionStrength = 1.5, Automatic = new(true, 2)
+        };
+        var directory = Directory.CreateTempSubdirectory("wvin-strength");
+        try
+        {
+            var store = new ProfileStore(directory.FullName);
+            string id = Guid.NewGuid().ToString("B");
+            store.Save(id, manual);
+            var saved = store.Load(id);
+            Assert.Equal(1.5, saved.Resolve(null).CorrectionStrength);
+            var detected = saved.Resolve(DevicePresets.Buds);
+            Assert.Equal(2, detected.CorrectionStrength);
+            var portable = ProfileExchange.ReadJson(ProfileExchange.Export(detected));
+            Assert.Null(portable.Automatic);
+            Assert.Equal(2, portable.CorrectionStrength);
+            Assert.Equal(ConfigBlob.Write(detected.ToDsp()), ConfigBlob.Write(portable.ToDsp()));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public void SearchFindsPresetsWithoutAnAutoEqConnection()
     {
         Assert.Equal(DevicePresets.Buds, Assert.Single(DevicePresets.Search("버즈 4 프로")));
@@ -100,12 +150,16 @@ public sealed class ProfileTests
         Assert.All((p with { EqualLoudness = false }).ToDsp(-50).BandsDb, g => Assert.Equal(0, g));
     }
 
-    [Fact]
-    public void TextExportDoesNotApplyTheCurveOrGainTwice()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void TextExportDoesNotApplyTheCurveOrGainTwice(double strength)
     {
-        var expected = Sample.ToDsp(-17);
+        var profile = Sample with { CorrectionStrength = strength };
+        var expected = profile.ToDsp(-17);
         string text = ProfileExchange.ExportEq(expected);
-        var imported = ProfileExchange.Import("sample.txt", text, Sample);
+        var imported = ProfileExchange.Import("sample.txt", text, profile);
+        Assert.Equal(1, imported.CorrectionStrength);
         var actual = imported.ToDsp(-17);
         Assert.Equal(expected.PreampDb, actual.PreampDb, 5);
         Assert.Equal(expected.LeftDb, actual.LeftDb);
@@ -137,6 +191,9 @@ public sealed class ProfileTests
     [InlineData("bad.txt","GraphicEQ: 20 1\nGraphicEQ: 100 -1")]
     [InlineData("bad.json","{}")]
     [InlineData("bad.json","{\"sliders\":null}")]
+    [InlineData("bad.json","{\"sliders\":[0,0,0,0,0,0,0,0,0,0],\"correctionStrength\":2.01}")]
+    [InlineData("bad.json","{\"sliders\":[0,0,0,0,0,0,0,0,0,0],\"automatic\":{\"enabled\":true,\"strength\":2.01}}")]
+    [InlineData("bad.json","{\"sliders\":[0,0,0,0,0,0,0,0,0,0],\"loudnessStrength\":1.01}")]
     [InlineData("bad.json","{\"sliders\":[0,0,0,0,0,0,0,0,0,0],\"attenuationDb\":-1}")]
     [InlineData("bad.json","{\"sliders\":[0,0,0,0,0,0,0,0,0,0],\"correction\":[{\"hz\":0,\"db\":5}]}")]
     public void MalformedProfilesAreRejected(string path, string text) =>

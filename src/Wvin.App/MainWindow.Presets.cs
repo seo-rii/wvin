@@ -22,6 +22,7 @@ internal sealed partial class MainWindow
     private readonly Button export = new() { Content = "내보내기" };
     private readonly TextBlock fileStatus = Note("");
     private readonly TextBlock strengthLabel = Note("");
+    private readonly Button resetStrength = new() { Content = "100%로" };
     private int correctionRequest;
     private bool picking;
 
@@ -53,10 +54,19 @@ internal sealed partial class MainWindow
         };
         import.Click += async (_, _) => await PickProfileAsync(save: false);
         export.Click += async (_, _) => await PickProfileAsync(save: true);
+        Name(resetStrength, "기기 보정 강도를 100%로 되돌리기");
+        resetStrength.Click += (_, _) => session.SetStrength(1);
+        ToolTipService.SetToolTip(strength, "가운데가 기본값(100%)입니다. 최대 200%까지 기기 보정만 강해집니다.");
+        strengthLabel.MinWidth = 68;
+        strengthLabel.VerticalAlignment = VerticalAlignment.Center;
+        var strengthActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Children = { strengthLabel, resetStrength }
+        };
         fileStatus.Visibility = Visibility.Collapsed;
         page.Children.Add(Row(Section("기기 보정"), buttons));
         page.Children.Add(Card(Stack(automaticRow, Row(laptops, buds), search, Row(headphone, clear),
-            Row(strength, strengthLabel), fileStatus)));
+            Row(strength, strengthActions), fileStatus)));
         ToolTipService.SetToolTip(buds, "기본 EQ에서 강조된 저음을 줄이고 고음을 살짝 보완합니다.");
         ToolTipService.SetToolTip(laptops, "공개 측정 경향을 참고한 wvin 프리셋입니다. 모델과 세대를 확인하세요.");
         ToolTipService.SetToolTip(import, "wvin 프로필(.json), GraphicEQ 또는 파라메트릭 EQ(.txt)");
@@ -88,7 +98,10 @@ internal sealed partial class MainWindow
             _ when laptops.SelectedIndex >= 0 => "내장 스피커  ·  wvin 추천 보정",
             _ => p.Headphone
         };
+        clear.IsEnabled = strength.IsEnabled = p.Correction.Length > 0;
+        strength.Value = p.CorrectionStrength * 100;
         strengthLabel.Text = $"강도  {p.CorrectionStrength * 100:0}%";
+        resetStrength.IsEnabled = strength.IsEnabled && p.CorrectionStrength != 1;
     }
 
     private void FileResult(string message)
