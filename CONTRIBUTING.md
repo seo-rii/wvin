@@ -1,6 +1,6 @@
 # Contributing to wvin
 
-Issues and pull requests in Korean or English are welcome. Use [Issues](https://github.com/seo-rii/wvin/issues) for reproducible bugs and feature proposals. Follow [SECURITY.md](SECURITY.md) for sensitive reports.
+Issues and pull requests in English or Korean are welcome. Use [Issues](https://github.com/seo-rii/wvin/issues) for reproducible bugs and feature proposals. Follow [SECURITY.md](SECURITY.md) for sensitive reports.
 
 ## Build on Windows 11 x64
 
@@ -21,13 +21,13 @@ dotnet publish src/Wvin.App/Wvin.App.csproj -c Release -o artifacts/wvin -p:Debu
 Copy-Item build/windows/Release/wvinapo.dll artifacts/wvin
 ```
 
-Run `artifacts/wvin/wvin.exe` from the complete folder. For the [CI](.github/workflows/build.yml) UI check, use PowerShell 7 in an interactive Windows session and quit any running instance from the tray first.
+Run `artifacts/wvin/wvin.exe` from the complete folder. For the [CI](https://github.com/seo-rii/wvin/blob/main/.github/workflows/build.yml) UI check, use PowerShell 7 in an interactive Windows session and quit any running instance from the tray first.
 
 ```powershell
 ./scripts/smoke.ps1 -App artifacts/wvin/wvin.exe -Out artifacts/smoke
 ```
 
-Screenshots can contain device names. Use a clean test account for shared results. Opening the app can update the active configuration of an existing wvin installation. The smoke test never invokes setup. Read the [system change and recovery instructions](README.en.md#remove-the-effect) before testing installation on a dedicated machine.
+Screenshots can contain device names. Use a clean test account for shared results. Opening the app can update the active configuration of an existing wvin installation. The smoke test never invokes setup. Read the [system change and recovery instructions](README.md#remove-the-effect) before testing installation on a dedicated machine.
 
 ## Cross-build from Linux
 
@@ -44,5 +44,6 @@ This runs host DSP and managed tests and replaces `artifacts/wvin` with a Window
 - Branch from `main`. Keep the change focused and describe how to reproduce and verify it. Include the Windows build, audio path and sample rate when relevant. Redact personal details.
 - Add tests for behavior changes. For UI changes, check both themes, keyboard controls, reduced motion and more than one scaling factor. Test output switching and silence for metering changes.
 - Keep allocations, locks, I/O and UI work off the real-time processing thread. See [design notes](docs/design.md) and update both config readers when changing the binary format.
-- For device presets, document the source, model and assumptions in [the preset guide](docs/presets.md). Only submit work that can be distributed under the project [license](LICENSE). Do not include personal profiles, machine logs or unlicensed measurement data.
-- Update both README files for user-facing changes. Verify the artifact includes `resources.pri`, the setup executable, the APO, documentation and runtime notices.
+- For device presets, document the source, model and assumptions in [the preset guide](docs/presets.md) or [shared laptop table](docs/devices.md). Only submit work that can be distributed under the project [license](LICENSE). Do not include personal profiles, machine logs or unlicensed measurement data.
+- Write the default documentation in English. Keep [the English README](README.md) and [한국어](README.ko.md) in sync. Use the `.ko.md` suffix for Korean guides and link each translation to its counterpart.
+- Verify the artifact includes `resources.pri`, the setup executable, the APO, documentation and runtime notices.

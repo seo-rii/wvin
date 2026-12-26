@@ -16,7 +16,7 @@ The build uses the [Windows SDK](https://aka.ms/WinSDKLicenseURL) and C++ build 
 
 ## Device presets and AutoEq
 
-The built-in presets are wvin tuning suggestions. Model names identify compatible devices. [Source links](docs/presets.md) document the basis for each recommendation. The project is independent of the manufacturers.
+The built-in presets are wvin tuning suggestions. Model names identify compatible devices. See the sources for [laptop speakers](docs/devices.md) and [Galaxy Buds4 Pro](docs/presets.md#galaxy-buds4-pro). The project is independent of the manufacturers.
 
 [AutoEq](https://github.com/jaakkopasanen/AutoEq) by Jaakko Pasanen supplies the online headphone index and correction curves on demand. The repository and builds do not bundle the AutoEq dataset. Its [license](https://github.com/jaakkopasanen/AutoEq/blob/master/LICENSE) follows.
 

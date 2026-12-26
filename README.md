@@ -1,59 +1,51 @@
 # wvin
 
-**Windows 11용 이퀄라이저와 실시간 파형 디스플레이** · x64 · [English](README.en.md) · [MIT](LICENSE)
+**Per-device equalizer for Windows 11 x64** · [한국어](README.ko.md) · [MIT](LICENSE)
 
-노트북 스피커와 블루투스 이어폰을 번갈아 쓸 때, 기기마다 다른 음향 설정을 기억합니다. 트레이에서 바로 조절하거나 파형만 화면 가득 띄울 수 있습니다.
-
-![오로라 색상으로 표시한 파형 디스플레이](docs/images/display.png)
-
-*이 문서의 화면은 예시 기기와 테스트 신호로 촬영했습니다.*
-
-> [!WARNING]
-> **오디오 보정 엔진은 서명되지 않은 실험용 빌드입니다.** 앱과 파형은 엔진 설치 없이 사용할 수 있습니다.
-> **이 기기에 설정**에서 계속하면 관리자 권한으로 PC 전체의 Windows 보호된 오디오 프로세스를 끕니다(`DisableProtectedAudioDG=1`). 오디오 서비스가 재시작되어 소리가 잠시 끊기고 보호 콘텐츠 재생이 제한될 수 있습니다.
-> 앱 종료나 기기 한 대에서 제거하는 것만으로는 이 보호 설정이 복구되지 않습니다. [전체 제거 방법](#전체-제거와-복구)을 먼저 확인하세요.
-
-## 시작하기
-
-1. [GitHub Actions](https://github.com/seo-rii/wvin/actions/workflows/build.yml)에서 **main**의 성공한 빌드를 열고 커밋을 확인한 뒤 **Artifacts → wvin-win-x64**를 받습니다. GitHub 로그인이 필요하며 파일은 만료될 수 있습니다. [직접 빌드](CONTRIBUTING.md)도 가능합니다.
-2. ZIP 전체를 전용 폴더에 풀고 [동봉된 구성 요소 약관](THIRD_PARTY_NOTICES.md)을 확인합니다. `wvin.exe`를 실행하세요. `resources.pri`, DLL, `wvin-setup.exe`를 같은 폴더에 둡니다.
-3. Windows에서 음악이나 영상을 재생하고 출력 기기를 선택합니다. 전체 창과 빠른 설정 모두 기본으로 슬라이더 뒤에 **10개 대역별 막대**가 나타납니다. 이퀄라이저 제목 옆 확장 버튼이나 트레이 우클릭 → **파형 디스플레이**로 별도 창을 엽니다.
-4. 보정이 필요하고 위 변경에 동의하는 경우에만 출력마다 **이 기기에 설정**을 한 번 실행하세요. 재생 중 **앱 → 오디오 엔진**에서 **작동 중**을 확인합니다. 파형 자체는 보정이 적용되었다는 표시가 아닙니다.
-
-## 파형 디스플레이
-
-**파형**은 선택한 출력의 최근 피크 음량에 맞춰 곡선을 그립니다. **이퀄라이저**는 저음부터 고음까지 46개 주파수 대역을 막대로 표시합니다. 막대 위의 작은 선은 최근 최고점입니다. 화면을 바꿔도 보정값은 그대로입니다.
-
-![이퀄라이저 모드의 46개 주파수 막대](docs/images/spectrum.png)
-
-파형은 Windows 음량계만 읽습니다. 전체 창, 빠른 설정 또는 디스플레이에 **주파수별 막대가 표시되는 동안** 선택한 출력에서 재생되는 모든 앱의 소리를 [Windows 루프백](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)으로 읽어 메모리에서 분석합니다. 마이크를 사용하지 않으며 소리를 파일에 저장하거나 전송하지 않습니다. 스크롤하거나 창을 닫는 등 화면에서 마지막 막대가 사라지면 주파수 분석이 멈춥니다.
-
-| 원하는 동작 | 조작 |
-| --- | --- |
-| 모드 변경 | 아래 **이퀄라이저** 또는 **파형** 버튼을 누르거나 **M**을 누릅니다. 마지막 선택을 기억합니다. |
-| 배경 변경 | **전체 설정 → 앱**에서 **전체 창 배경**과 **빠른 설정 배경**을 각각 **이퀄라이저** 또는 **파형**으로 설정합니다. 별도 디스플레이 모드도 독립적으로 저장됩니다. |
-| 조작부 숨기기 | 조작부 밖에서 포인터를 잠시 멈추세요. 움직이면 다시 나타납니다. |
-| 색 변경 | 팔레트 버튼으로 오로라·노을·심해를 순환합니다. 마지막 색을 기억합니다. |
-| 전체 화면 전환 | 화면을 두 번 클릭하거나 **F11**을 누릅니다. |
-| 창 이동 및 닫기 | 위쪽 가장자리를 끌어 이동합니다. **Esc**로 전체 화면을 해제하고 한 번 더 눌러 닫습니다. |
-| 일반 화면의 파형 숨기기 | **전체 설정 → 앱 → 실시간 파형 표시**를 끕니다. 트레이에서 디스플레이만 열 수도 있습니다. |
-
-## 빠른 설정과 기기 보정
+Keep one EQ for your laptop speakers and another for your earbuds. wvin remembers each output’s settings and lets you adjust ten bands from the system tray. It can automatically match presets to Galaxy Buds4 Pro and the speakers on [44 laptop models](docs/devices.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/tray-dark.png">
-  <img src="docs/images/tray-light.png" alt="출력 기기와 파형, 이퀄라이저, 좌우 밸런스를 한곳에서 조절하는 트레이 패널" width="360">
+  <img src="docs/images/tray-light.png" alt="wvin tray panel with the Galaxy Buds4 Pro preset, ten EQ bands and left/right balance" width="340">
 </picture>
 
-- **트레이** · 아이콘을 눌러 빠른 설정을 열고, 바깥을 클릭하거나 Esc로 닫습니다. **앱**에서 전체 창으로 바로 열거나 로그인할 때 트레이에서 시작하도록 설정할 수 있습니다.
-- **자동 전환** · 노트북 스피커 44종과 Galaxy Buds4 Pro 프리셋을 제공합니다. 모델이 일치하면 자동으로 적용하고 버즈 연결이 끊기면 기본 출력으로 돌아갑니다. Windows의 재생 경로는 바꾸지 않습니다. 내장값은 공개 리뷰를 참고한 wvin의 추천값입니다. [기종과 보정 근거](docs/presets.md)를 확인하세요.
-- **기기 보정 강도** · 전체 창에서 0~200%까지 조절합니다. 100%는 원래 추천값이고 200%는 프리셋의 대역별 dB 증감량을 두 배로 적용합니다. **100%로**를 누르면 다른 설정을 유지하면서 강도만 되돌립니다.
-- **음향 설정** · 10밴드 EQ, 자동 프리앰프, 감쇠기, 좌우 밸런스, 리미터와 시스템 볼륨 연동 등청감 보정을 조절합니다. [AutoEq](https://github.com/jaakkopasanen/AutoEq) 헤드폰도 검색할 수 있습니다.
-- **가져오기·내보내기** · 기기 보정에서 JSON으로 음향 설정을 백업합니다. 다른 도구와 EQ·프리앰프를 옮길 때는 TXT를 사용합니다. [지원 형식과 예시](docs/presets.md#파일-호환성)를 참고하세요.
+*Quick settings with a sample device and simulated levels. The Windows app is in Korean.*
 
-## 전체 제거와 복구
+## Get started
 
-필요한 프로필을 JSON으로 내보내고 **로그인할 때 시작**을 끈 뒤 트레이 메뉴에서 **종료**합니다. 압축을 푼 폴더에서 관리자 PowerShell을 열고 실행합니다.
+1. Open a successful **main** build in [GitHub Actions](https://github.com/seo-rii/wvin/actions/workflows/build.yml). Check the commit and download **wvin-win-x64** under **Artifacts**. Downloads require a GitHub account and may expire. You can also [build from source](CONTRIBUTING.md).
+2. Extract the entire ZIP to its own folder. Keep the DLLs, `resources.pri`, `wvin-setup.exe` and [component notices](THIRD_PARTY_NOTICES.md) with `wvin.exe`. Launch `wvin.exe` to explore the controls and edit profiles.
+3. Select an output to edit its profile. To change where sound plays, use Windows sound settings.
+
+> [!WARNING]
+> **Applying EQ requires an experimental, unsigned audio effect.** Approving setup requires administrator access and disables protected audio processing **for the entire PC** (`DisableProtectedAudioDG=1`). Windows Audio restarts, briefly interrupting playback. Protected media may stop working.
+>
+> Quitting wvin or removing the effect from one output leaves protection disabled. Read [how to restore the previous setting](#remove-the-effect) before installing.
+
+To apply EQ, select **이 기기에 설정** (Set up this device) for each output you want to process. Confirm the device name. Play audio with correction enabled and check **앱 → 오디오 엔진** (App → Audio engine) for **작동 중** (Active).
+
+## Tune an output
+
+Click the tray icon to adjust the **10-band EQ** and **channel balance**. Press **Esc** or click outside to dismiss the panel. Choose **전체 설정** (Full settings) for the controls below.
+
+| Goal | Where to start |
+| --- | --- |
+| Match a device | Under **기기 보정** (Device correction), use automatic detection, pick a built-in preset or search [AutoEq](https://github.com/jaakkopasanen/AutoEq) for headphones. [Preset guide](docs/presets.md) |
+| Compare a preset | Adjust **강도** (Strength) from 0% to 200%. At 0%, your manual EQ and output controls still apply. **100%로** restores the original preset strength. |
+| Manage output levels | Under **출력** (Output), use automatic preamp, attenuation, the limiter or volume-linked loudness compensation. [Output controls](docs/presets.md#output-controls) |
+| Back up or share | Use **내보내기** (Export) and **가져오기** (Import). JSON preserves individual settings. TXT shares the combined EQ and preamp. [File formats](docs/presets.md#file-formats) |
+| Start in the tray | Under **앱** (App), turn on **로그인할 때 시작** (Start at sign-in). You can also choose which window opens when you click the tray icon. |
+
+## Troubleshooting and data
+
+- **No audible change?** Check the Windows playback device, the correction switch and the engine status. Exclusive mode and ASIO can bypass the effect. Recheck the device after a driver update.
+- **Privacy.** Device matching runs locally. The default EQ background analyzes playback from all apps on the selected output in memory while visible. wvin never uses the microphone, saves audio or sends it over the network. [Display settings and privacy](docs/display.md)
+- **Search.** wvin caches the AutoEq index from `raw.githubusercontent.com` for 14 days and matches queries locally. Selecting an online result downloads its curve.
+- **Diagnostics.** Check `%LOCALAPPDATA%\wvin\error.log` for startup errors and `%TEMP%\wvin-setup.log` for setup errors. Remove names, paths and device IDs before [filing an issue](https://github.com/seo-rii/wvin/issues).
+
+## Remove the effect
+
+Export the profiles you want to keep, turn off **로그인할 때 시작** and choose **종료** (Quit) in the tray menu. Open PowerShell as administrator in the extracted folder and run the following commands.
 
 ```powershell
 .\wvin-setup.exe status
@@ -61,15 +53,6 @@
 .\wvin-setup.exe status
 ```
 
-전체 제거는 백업된 모든 출력의 효과와 PC 보호 설정을 복원하고 설치된 엔진과 공유 설정 폴더를 삭제합니다. 소리가 정상이고 `installed: False`인지 확인한 뒤 앱 폴더를 삭제하세요. 사용자 프로필과 캐시(`%LOCALAPPDATA%\wvin`), 앱 환경설정(`HKCU\Software\wvin`)은 남습니다.
+Uninstall restores the backed-up effects for all outputs and the previous machine-wide protection setting. It removes the installed engine and shared configuration. Check playback and confirm `installed: False` before deleting the extracted folder. Profiles and cache in `%LOCALAPPDATA%\wvin` and preferences in `HKCU\Software\wvin` remain.
 
-## 문제 해결과 개인정보
-
-- **보정이 들리지 않을 때** · Windows의 실제 재생 장치와 앱에서 선택한 출력이 같은지 확인하세요. WASAPI 독점 모드와 ASIO는 보정을 우회할 수 있습니다. 드라이버 업데이트 후에는 연결 상태를 다시 확인하세요.
-- **파형이 없을 때** · 해당 출력에서 소리가 재생되는지 확인하세요. `−∞`는 무음에 가까운 값, `—`는 음량 정보를 읽지 못한 상태입니다. Windows 애니메이션을 끄거나 고대비를 켜면 배경 파형은 숨겨집니다. 독점 재생이나 보호된 콘텐츠에서는 주파수 막대가 움직이지 않을 수 있습니다.
-- **로컬 데이터와 네트워크** · 기기 식별과 내장 프리셋은 로컬에서 처리합니다. 검색 시 AutoEq 목록을 `raw.githubusercontent.com`에서 받아 14일간 캐시하고 선택한 모델의 보정값을 요청합니다. 검색어 자체는 로컬에서 비교합니다.
-- **로그** · 시작 오류는 `%LOCALAPPDATA%\wvin\error.log`, 설치 오류는 `%TEMP%\wvin-setup.log`를 확인합니다. 공개 이슈를 올리기 전에 사용자 이름, 경로와 장치 ID를 가리세요.
-
-[기여 및 빌드](CONTRIBUTING.md) · [설계](docs/design.md) · [보안 제보](SECURITY.md) · [이슈](https://github.com/seo-rii/wvin/issues)
-
-wvin의 코드와 문서는 [MIT](LICENSE)로 배포합니다. 외부 구성 요소에는 [각 라이선스](THIRD_PARTY_NOTICES.md)가 적용됩니다.
+[Contributing](CONTRIBUTING.md) · [Architecture](docs/design.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
