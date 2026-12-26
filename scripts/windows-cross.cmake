@@ -1,0 +1,15 @@
+# Cross-compiles the native parts on Linux with clang-cl and an xwin-extracted SDK.
+#   WVIN_WINSDK: output folder of `xwin splat`
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR AMD64)
+set(sdk "$ENV{WVIN_WINSDK}")
+find_program(CMAKE_CXX_COMPILER clang-cl REQUIRED)
+find_program(CMAKE_LINKER NAMES lld-link REQUIRED)
+find_program(CMAKE_AR NAMES llvm-lib llvm-lib-16 PATHS /usr/lib/llvm-16/bin REQUIRED)
+find_program(CMAKE_RC_COMPILER NAMES llvm-rc llvm-rc-16 PATHS /usr/lib/llvm-16/bin REQUIRED)
+set(CMAKE_MT /bin/true)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(CMAKE_CXX_FLAGS_INIT "--target=x86_64-pc-windows-msvc /imsvc ${sdk}/crt/include /imsvc ${sdk}/sdk/include/ucrt /imsvc ${sdk}/sdk/include/um /imsvc ${sdk}/sdk/include/shared")
+foreach(kind EXE SHARED MODULE)
+  set(CMAKE_${kind}_LINKER_FLAGS_INIT "/MANIFEST:NO /LIBPATH:${sdk}/crt/lib/x86_64 /LIBPATH:${sdk}/sdk/lib/um/x86_64 /LIBPATH:${sdk}/sdk/lib/ucrt/x86_64")
+endforeach()

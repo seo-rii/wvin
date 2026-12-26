@@ -1,0 +1,9 @@
+#pragma once
+#include <guiddef.h>
+
+// {7C0B6C0E-5B0F-4E0B-9D53-2A6E1F6B8D41}. Mirrored by src/Wvin.Core/Ids.cs.
+inline constexpr GUID CLSID_WvinApo = {
+    0x7c0b6c0e, 0x5b0f, 0x4e0b, {0x9d, 0x53, 0x2a, 0x6e, 0x1f, 0x6b, 0x8d, 0x41}};
+// Effect id reported to Windows. {B1B5E0C4-6E0C-4B57-8C39-0D5C3F5E7A12}
+inline constexpr GUID EFFECT_WvinEqualizer = {
+    0xb1b5e0c4, 0x6e0c, 0x4b57, {0x8c, 0x39, 0x0d, 0x5c, 0x3f, 0x5e, 0x7a, 0x12}};

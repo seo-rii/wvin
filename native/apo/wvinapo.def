@@ -1,0 +1,4 @@
+LIBRARY wvinapo
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
