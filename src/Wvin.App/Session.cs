@@ -30,6 +30,7 @@ internal sealed class Session : IDisposable
     public string? Problem { get; private set; }
     public event Action? Changed;
     public bool ShowWaveform { get; private set; } = true;
+    public bool MainSpectrum { get; private set; } = true;
     public bool TraySpectrum { get; private set; } = true;
     public bool IsShuttingDown { get; private set; }
     public event Action? WaveformChanged;
@@ -40,14 +41,15 @@ internal sealed class Session : IDisposable
 
     public float? ReadPeak() => Device is null ? null : devices.ReadPeak(Device.Id);
 
-    public void ShowWaveformPreview(bool show, bool traySpectrum)
+    public void ShowWaveformPreview(bool show, bool mainSpectrum, bool traySpectrum)
     {
         ShowWaveform = show;
+        MainSpectrum = mainSpectrum;
         TraySpectrum = traySpectrum;
         WaveformChanged?.Invoke();
     }
 
-    // The tray and the floating display can overlap. Share one stream until the last view closes.
+    // All three windows share one stream until the last spectrum leaves view.
     public void SetSpectrumVisible(object view, bool visible)
     {
         if (visible) spectrumViews.Add(view);

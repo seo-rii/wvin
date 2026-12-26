@@ -17,7 +17,7 @@ Keep separate sound profiles for your laptop speakers and earbuds. Adjust playba
 
 1. Open a successful **main** build in [GitHub Actions](https://github.com/seo-rii/wvin/actions/workflows/build.yml). Check the commit, then download **Artifacts → wvin-win-x64**. Artifacts require sign-in and may expire. You can also [build locally](CONTRIBUTING.md).
 2. Extract the entire ZIP into its own folder. Review the [bundled component terms](THIRD_PARTY_NOTICES.md). Run `wvin.exe` alongside `resources.pri`, the DLLs and `wvin-setup.exe`.
-3. Play audio and select the matching output. By default, the tray shows **10 frequency bars** behind the EQ sliders and the main window shows a soft waveform. Select the expand icon beside the EQ heading or right-click the tray icon and choose **파형 디스플레이**.
+3. Play audio and select the matching output. By default, the main window and tray show **10 frequency bars** behind the EQ sliders. Select the expand icon beside the EQ heading or right-click the tray icon and choose **파형 디스플레이**.
 4. For EQ, only if you accept the system change above, choose **이 기기에 설정** once per output. Look for **작동 중** under **앱 → 오디오 엔진** during playback. A moving waveform alone does not confirm processing.
 
 ## Waveform display
@@ -26,12 +26,12 @@ Keep separate sound profiles for your laptop speakers and earbuds. Adjust playba
 
 ![Equalizer mode showing the 46 frequency bands](docs/images/spectrum.png)
 
-Waveforms read Windows peak levels. While **frequency bars are visible** in the tray panel or the separate display, wvin analyzes the mix of all apps playing on the selected output in memory via [Windows loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording). It never uses the microphone, saves audio to disk or transmits it. Analysis stops when all bar views are closed, minimized or switched to waveform.
+Waveforms read Windows peak levels. While **frequency bars are visible** in the main window, tray panel or separate display, wvin analyzes the mix of all apps playing on the selected output in memory via [Windows loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording). It never uses the microphone, saves audio to disk or transmits it. Analysis stops when the last bar view is hidden, including when you scroll past the sliders.
 
 | Action | Control |
 | --- | --- |
 | Switch display | Select **이퀄라이저** or **파형** in the toolbar or press **M**. The last mode is remembered. |
-| Change the tray background | In **전체 설정 → 앱 → 빠른 설정 배경**, choose **이퀄라이저** (bars) or **파형** (waveform) independently of the separate display. |
+| Change backgrounds | Under **전체 설정 → 앱**, choose **이퀄라이저** (bars) or **파형** (waveform) separately for **전체 창 배경** (main) and **빠른 설정 배경** (tray). The separate display keeps its own mode. |
 | Hide controls | Leave the pointer still outside the toolbar. Move it to reveal the controls. |
 | Change palette | Cycle through Aurora, Sunset and Deep Sea. The last selection is saved. |
 | Full screen | Double-click the wave or press **F11**. |
